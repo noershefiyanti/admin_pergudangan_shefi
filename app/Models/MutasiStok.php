@@ -11,13 +11,20 @@ class MutasiStok extends Model
 
     protected $fillable = [
         'barang_id',
-        'gudang_id',
-        'pengguna_id',
-        'tanggal_mutasi',
+        'lokasi_rak_id',
+        'nomor_kelompok',
+        'jenis_dokumen',
+        'dokumen_id',
         'jenis_mutasi',
         'jumlah',
-        'referensi',
-        'keterangan',
+        'stok_sebelum',
+        'stok_sesudah',
+        'pengguna_id',
+        'waktu_transaksi',
+    ];
+
+    protected $casts = [
+        'waktu_transaksi' => 'datetime',
     ];
 
     public function barang()
@@ -25,9 +32,9 @@ class MutasiStok extends Model
         return $this->belongsTo(Barang::class, 'barang_id');
     }
 
-    public function gudang()
+    public function lokasiRak()
     {
-        return $this->belongsTo(Gudang::class, 'gudang_id');
+        return $this->belongsTo(LokasiRak::class, 'lokasi_rak_id');
     }
 
     public function pengguna()

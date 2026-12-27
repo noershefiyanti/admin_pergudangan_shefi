@@ -11,11 +11,10 @@ class RincianPenghitunganFisik extends Model
 
     protected $fillable = [
         'penghitungan_fisik_id',
-        'barang_id',
-        'stok_sistem',
-        'stok_fisik',
-        'selisih',
-        'keterangan',
+        'stok_persediaan_id',
+        'jumlah_sistem',
+        'jumlah_fisik',
+        'catatan',
     ];
 
     public function penghitunganFisik()
@@ -23,8 +22,8 @@ class RincianPenghitunganFisik extends Model
         return $this->belongsTo(PenghitunganFisik::class, 'penghitungan_fisik_id');
     }
 
-    public function barang()
+    public function stokPersediaan()
     {
-        return $this->belongsTo(Barang::class, 'barang_id');
+        return $this->belongsTo(StokPersediaan::class, 'stok_persediaan_id');
     }
 }

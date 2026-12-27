@@ -12,9 +12,13 @@ class RincianPesananPembelian extends Model
     protected $fillable = [
         'pesanan_pembelian_id',
         'barang_id',
-        'jumlah',
+        'jumlah_dipesan',
+        'jumlah_diterima',
         'harga_satuan',
-        'subtotal',
+    ];
+
+    protected $casts = [
+        'harga_satuan' => 'decimal:2',
     ];
 
     public function pesananPembelian()

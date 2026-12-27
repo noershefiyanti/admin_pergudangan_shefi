@@ -12,9 +12,16 @@ class RincianPenerimaanBarang extends Model
     protected $fillable = [
         'penerimaan_barang_id',
         'barang_id',
-        'lokasi_rak_id',
-        'jumlah_diterima',
-        'kondisi',
+        'lokasi_rak_tujuan_id',
+        'nomor_kelompok',
+        'tanggal_kedaluwarsa',
+        'jumlah_lolos',
+        'jumlah_ditolak',
+        'status_penempatan',
+    ];
+
+    protected $casts = [
+        'tanggal_kedaluwarsa' => 'date',
     ];
 
     public function penerimaanBarang()
@@ -27,8 +34,8 @@ class RincianPenerimaanBarang extends Model
         return $this->belongsTo(Barang::class, 'barang_id');
     }
 
-    public function lokasiRak()
+    public function lokasiRakTujuan()
     {
-        return $this->belongsTo(LokasiRak::class, 'lokasi_rak_id');
+        return $this->belongsTo(LokasiRak::class, 'lokasi_rak_tujuan_id');
     }
 }

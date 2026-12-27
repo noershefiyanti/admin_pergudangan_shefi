@@ -32,7 +32,7 @@
             </div>
           </div>
 
-          <button
+          {{-- <button
             type="button"
             @click="darkMode = !darkMode; localStorage.setItem('darkMode', darkMode)"
             class="flex size-9 items-center justify-center rounded-lg border border-gray-200 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
@@ -45,7 +45,7 @@
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
             </svg>
-          </button>
+          </button> --}}
         </div>
 
         <!-- Judul -->

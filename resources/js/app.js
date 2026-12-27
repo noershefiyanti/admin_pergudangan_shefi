@@ -1,5 +1,454 @@
 import './bootstrap';
 import Alpine from 'alpinejs';
 
+export function wmsTable({
+  rows = [],
+  searchKeys = [],
+  filterKey = null,
+  defaultSort = null,
+  defaultDir = 'asc',
+  perPage = 10,
+} = {}) {
+  return {
+    rows,
+    searchKeys,
+    filterKey,
+    sortBy: defaultSort,
+    sortCol: defaultSort,
+    sortDir: defaultDir,
+    search: '',
+    filterValue: '',
+    filterVal: '',
+    page: 1,
+    perPage: Number(perPage) || 10,
+    perPageOpen: false,
+    filterOpen: false,
+
+    get activeFilter() {
+      return String(this.filterVal || this.filterValue || '');
+    },
+
+    get filteredRows() {
+      const q = String(this.search ?? '').toLowerCase().trim();
+      let list = Array.isArray(this.rows) ? [...this.rows] : [];
+
+      if (this.filterKey && this.activeFilter) {
+        list = list.filter((row) => String(row?.[this.filterKey] ?? '') === this.activeFilter);
+      }
+
+      if (q && this.searchKeys.length) {
+        list = list.filter((row) =>
+          this.searchKeys.some((key) => String(row?.[key] ?? '').toLowerCase().includes(q))
+        );
+      }
+
+      if (this.sortBy) {
+        const dir = this.sortDir === 'desc' ? -1 : 1;
+        list.sort((a, b) => {
+          const av = a?.[this.sortBy] ?? '';
+          const bv = b?.[this.sortBy] ?? '';
+          if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+          return String(av).localeCompare(String(bv), 'id', { numeric: true }) * dir;
+        });
+      }
+
+      return list;
+    },
+
+    get totalPages() {
+      return Math.max(1, Math.ceil(this.filteredRows.length / this.perPage));
+    },
+
+    get currentPage() {
+      return Math.min(Math.max(1, this.page), this.totalPages);
+    },
+
+    get pages() {
+      return Array.from({ length: this.totalPages }, (_, i) => i + 1);
+    },
+
+    get totalEntries() {
+      return this.filteredRows.length;
+    },
+
+    get startEntry() {
+      if (this.filteredRows.length === 0) return 0;
+      return (this.currentPage - 1) * this.perPage + 1;
+    },
+
+    get endEntry() {
+      if (this.filteredRows.length === 0) return 0;
+      return Math.min(this.currentPage * this.perPage, this.filteredRows.length);
+    },
+
+    get paginatedRows() {
+      const start = (this.currentPage - 1) * this.perPage;
+      return this.filteredRows.slice(start, start + this.perPage);
+    },
+
+    setPerPage(n) {
+      this.perPage = Number(n) || 10;
+      this.page = 1;
+      this.perPageOpen = false;
+    },
+
+    setFilter(val) {
+      const next = val ?? '';
+      this.filterVal = next;
+      this.filterValue = next;
+      this.page = 1;
+      this.filterOpen = false;
+    },
+
+    clearFilter() {
+      this.setFilter('');
+    },
+
+    goToPage(p) {
+      const target = Number(p) || 1;
+      this.page = Math.min(Math.max(1, target), this.totalPages);
+    },
+
+    prevPage() {
+      this.goToPage(this.currentPage - 1);
+    },
+
+    nextPage() {
+      this.goToPage(this.currentPage + 1);
+    },
+
+    sort(key) {
+      if (this.sortBy === key) {
+        this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        this.sortBy = key;
+        this.sortDir = 'asc';
+      }
+      this.sortCol = this.sortBy;
+      this.page = 1;
+    },
+  };
+}
+
+export function wmsSelect({
+  options = [],
+  model = null,
+  placeholder = '-- Pilih Data --',
+  searchPlaceholder = 'Cari...',
+  emptyText = 'Data tidak ditemukan',
+  onCloseOthers = null,
+} = {}) {
+  return {
+    options,
+    model: model !== null && model !== undefined ? String(model) : '',
+    placeholder,
+    searchPlaceholder,
+    emptyText,
+    onCloseOthers,
+    open: false,
+    search: '',
+    stylePos: '',
+    _onCloseEvent: null,
+    _onReposition: null,
+
+    init() {
+      this._onCloseEvent = (e) => {
+        const exceptId = e?.detail?.except;
+        if (exceptId && this.$el?.id === exceptId) return;
+        this.close();
+      };
+      this._onReposition = () => {
+        if (this.open) this.updatePosition();
+      };
+
+      window.addEventListener('wms-close-pickers', this._onCloseEvent);
+      window.addEventListener('resize', this._onReposition);
+      window.addEventListener('scroll', this._onReposition, true);
+    },
+
+    destroy() {
+      if (this._onCloseEvent) window.removeEventListener('wms-close-pickers', this._onCloseEvent);
+      if (this._onReposition) {
+        window.removeEventListener('resize', this._onReposition);
+        window.removeEventListener('scroll', this._onReposition, true);
+      }
+    },
+
+    get selectedValue() {
+      return this.model !== null && this.model !== undefined ? String(this.model) : '';
+    },
+
+    get filteredOptions() {
+      const q = this.search.toLowerCase().trim();
+      if (!q) return this.options;
+      return this.options.filter((opt) => {
+        const label = String(opt.label ?? '').toLowerCase();
+        const sub = String(opt.sub ?? '').toLowerCase();
+        return label.includes(q) || sub.includes(q);
+      });
+    },
+
+    get selectedLabel() {
+      const found = this.options.find((opt) => String(opt.id) === this.selectedValue);
+      return found ? found.label : '';
+    },
+
+    updatePosition() {
+      const trigger = this.$refs.trigger;
+      if (!trigger) return;
+
+      const rect = trigger.getBoundingClientRect();
+      const width = Math.max(rect.width, 240);
+      const gap = 8;
+      const desiredHeight = 290;
+      const maxPanelHeight = Math.min(desiredHeight, window.innerHeight - 24);
+
+      let left = rect.left;
+      if (left + width > window.innerWidth - 12) {
+        left = Math.max(12, window.innerWidth - width - 12);
+      }
+
+      const spaceBelow = window.innerHeight - rect.bottom - gap - 12;
+      const spaceAbove = rect.top - gap - 12;
+
+      let top;
+      if (spaceBelow >= Math.min(maxPanelHeight, 170) || spaceBelow >= spaceAbove) {
+        top = rect.bottom + gap;
+      } else {
+        top = Math.max(12, rect.top - maxPanelHeight - gap);
+      }
+
+      this.stylePos = `position: fixed; top: ${Math.round(top)}px; left: ${Math.round(left)}px; width: ${Math.round(width)}px; max-height: ${Math.round(maxPanelHeight)}px; z-index: 9999;`;
+    },
+
+    toggle() {
+      const nextOpen = !this.open;
+      if (nextOpen) {
+        if (typeof this.onCloseOthers === 'function') {
+          this.onCloseOthers();
+        } else {
+          const id = this.$el?.id || null;
+          window.dispatchEvent(new CustomEvent('wms-close-pickers', { detail: { except: id } }));
+        }
+      }
+      this.open = nextOpen;
+      if (this.open) {
+        this.search = '';
+        this.$nextTick(() => {
+          this.updatePosition();
+          requestAnimationFrame(() => this.updatePosition());
+          this.$refs.searchInput?.focus({ preventScroll: true });
+        });
+      }
+    },
+
+    selectOption(opt) {
+      const nextVal = String(opt.id);
+      this.model = nextVal;
+      this.open = false;
+      this.search = '';
+      this.$dispatch('wms-change', { value: nextVal, option: opt });
+    },
+
+    close() {
+      this.open = false;
+      this.search = '';
+    },
+  };
+}
+
+export function wmsDatePicker({
+  model = '',
+  placeholder = 'Pilih tanggal',
+  onCloseOthers = null,
+} = {}) {
+  const parseIso = (val) => {
+    if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(String(val))) return new Date();
+    const [y, m, d] = String(val).split('-').map(Number);
+    return new Date(y, m - 1, d);
+  };
+
+  const initial = parseIso(model);
+
+  return {
+    model: model ? String(model) : '',
+    placeholder,
+    onCloseOthers,
+    open: false,
+    stylePos: '',
+    calMonth: initial.getMonth(),
+    calYear: initial.getFullYear(),
+    _onCloseEvent: null,
+    _onReposition: null,
+    monthNames: [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+    ],
+    monthShort: ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'],
+    dayNames: ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'],
+
+    init() {
+      this._onCloseEvent = (e) => {
+        const exceptId = e?.detail?.except;
+        if (exceptId && this.$el?.id === exceptId) return;
+        this.close();
+      };
+      this._onReposition = () => {
+        if (this.open) this.updatePosition();
+      };
+      window.addEventListener('wms-close-pickers', this._onCloseEvent);
+      window.addEventListener('resize', this._onReposition);
+      window.addEventListener('scroll', this._onReposition, true);
+    },
+
+    destroy() {
+      if (this._onCloseEvent) window.removeEventListener('wms-close-pickers', this._onCloseEvent);
+      if (this._onReposition) {
+        window.removeEventListener('resize', this._onReposition);
+        window.removeEventListener('scroll', this._onReposition, true);
+      }
+    },
+
+    get formattedDate() {
+      if (!this.model) return this.placeholder;
+      const parts = String(this.model).split('-').map(Number);
+      if (parts.length !== 3 || parts.some(Number.isNaN)) return String(this.model);
+      const [y, m, d] = parts;
+      return `${d} ${this.monthShort[m - 1] ?? ''} ${y}`.trim();
+    },
+
+    get calendarDays() {
+      const firstDay = new Date(this.calYear, this.calMonth, 1).getDay();
+      const daysInMonth = new Date(this.calYear, this.calMonth + 1, 0).getDate();
+      const cells = [];
+      for (let i = 0; i < firstDay; i++) cells.push(null);
+      for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+      return cells;
+    },
+
+    dateIso(day) {
+      const m = String(this.calMonth + 1).padStart(2, '0');
+      const d = String(day).padStart(2, '0');
+      return `${this.calYear}-${m}-${d}`;
+    },
+
+    isToday(day) {
+      if (!day) return false;
+      const now = new Date();
+      return (
+        day === now.getDate() &&
+        this.calMonth === now.getMonth() &&
+        this.calYear === now.getFullYear()
+      );
+    },
+
+    isSelected(day) {
+      if (!day) return false;
+      return this.dateIso(day) === String(this.model || '');
+    },
+
+    updatePosition() {
+      const trigger = this.$refs.trigger;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const calWidth = 288;
+      const calHeight = 320;
+      const gap = 8;
+
+      let left = rect.right - calWidth;
+      if (left < 12) left = 12;
+      if (left + calWidth > window.innerWidth - 12) {
+        left = Math.max(12, window.innerWidth - calWidth - 12);
+      }
+
+      const spaceBelow = window.innerHeight - rect.bottom - gap - 12;
+      const spaceAbove = rect.top - gap - 12;
+      const top =
+        spaceBelow >= 240 || spaceBelow >= spaceAbove
+          ? rect.bottom + gap
+          : Math.max(12, rect.top - calHeight - gap);
+
+      this.stylePos = `position: fixed; top: ${Math.round(top)}px; left: ${Math.round(left)}px; z-index: 9999;`;
+    },
+
+    toggle() {
+      const nextOpen = !this.open;
+      if (nextOpen) {
+        if (typeof this.onCloseOthers === 'function') {
+          this.onCloseOthers();
+        } else {
+          const id = this.$el?.id || null;
+          window.dispatchEvent(new CustomEvent('wms-close-pickers', { detail: { except: id } }));
+        }
+      }
+      this.open = nextOpen;
+      if (this.open) {
+        const current = parseIso(this.model);
+        this.calMonth = current.getMonth();
+        this.calYear = current.getFullYear();
+
+        this.$nextTick(() => {
+          this.updatePosition();
+          requestAnimationFrame(() => this.updatePosition());
+        });
+      }
+    },
+
+    selectDay(day) {
+      if (!day) return;
+      this.model = this.dateIso(day);
+      this.open = false;
+      this.$dispatch('wms-change', { value: this.model });
+    },
+
+    selectToday() {
+      const now = new Date();
+      this.calMonth = now.getMonth();
+      this.calYear = now.getFullYear();
+      this.model = this.dateIso(now.getDate());
+      this.open = false;
+      this.$dispatch('wms-change', { value: this.model });
+    },
+
+    prevMonth() {
+      if (this.calMonth === 0) {
+        this.calMonth = 11;
+        this.calYear--;
+      } else {
+        this.calMonth--;
+      }
+    },
+
+    nextMonth() {
+      if (this.calMonth === 11) {
+        this.calMonth = 0;
+        this.calYear++;
+      } else {
+        this.calMonth++;
+      }
+    },
+
+    close() {
+      this.open = false;
+    },
+  };
+}
+
+function registerWmsComponents() {
+  Alpine.data('wmsTable', wmsTable);
+  Alpine.data('wmsSelect', wmsSelect);
+  Alpine.data('wmsDatePicker', wmsDatePicker);
+}
+
 window.Alpine = Alpine;
-Alpine.start();
+window.wmsTable = wmsTable;
+window.wmsSelect = wmsSelect;
+window.wmsDatePicker = wmsDatePicker;
+
+document.addEventListener('alpine:init', registerWmsComponents);
+registerWmsComponents();
+
+if (!window.__alpineStarted) {
+  window.__alpineStarted = true;
+  Alpine.start();
+}

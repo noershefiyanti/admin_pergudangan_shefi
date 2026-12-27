@@ -7,16 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 class PesananPembelian extends Model
 {
     protected $table = 'pesanan_pembelian';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'nomor_po',
         'pemasok_id',
-        'pengguna_id',
-        'tanggal_pesanan',
+        'tanggal_pesan',
         'status',
-        'total_harga',
-        'catatan',
+        'dibuat_oleh',
+        'disetujui_oleh',
+    ];
+
+    protected $casts = [
+        'tanggal_pesan' => 'date',
     ];
 
     public function pemasok()
@@ -24,9 +29,14 @@ class PesananPembelian extends Model
         return $this->belongsTo(Pemasok::class, 'pemasok_id');
     }
 
-    public function pengguna()
+    public function pembuat()
     {
-        return $this->belongsTo(Pengguna::class, 'pengguna_id');
+        return $this->belongsTo(Pengguna::class, 'dibuat_oleh');
+    }
+
+    public function penyetuju()
+    {
+        return $this->belongsTo(Pengguna::class, 'disetujui_oleh');
     }
 
     public function rincian()

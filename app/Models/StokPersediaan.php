@@ -7,13 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 class StokPersediaan extends Model
 {
     protected $table = 'stok_persediaan';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'barang_id',
-        'gudang_id',
         'lokasi_rak_id',
-        'jumlah_stok',
+        'nomor_kelompok',
+        'tanggal_kedaluwarsa',
+        'jumlah_fisik',
+        'jumlah_dipesan',
+    ];
+
+    protected $casts = [
+        'tanggal_kedaluwarsa' => 'date',
     ];
 
     public function barang()
@@ -21,13 +29,18 @@ class StokPersediaan extends Model
         return $this->belongsTo(Barang::class, 'barang_id');
     }
 
-    public function gudang()
-    {
-        return $this->belongsTo(Gudang::class, 'gudang_id');
-    }
-
     public function lokasiRak()
     {
         return $this->belongsTo(LokasiRak::class, 'lokasi_rak_id');
+    }
+
+    public function daftarAmbilBarang()
+    {
+        return $this->hasMany(DaftarAmbilBarang::class, 'stok_persediaan_id');
+    }
+
+    public function rincianPenghitunganFisik()
+    {
+        return $this->hasMany(RincianPenghitunganFisik::class, 'stok_persediaan_id');
     }
 }

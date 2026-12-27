@@ -1,21 +1,41 @@
+@php
+  $user = Auth::user();
+  $peranLabels = [
+    'admin_sistem' => 'Admin Sistem',
+    'manajer' => 'Manajer',
+    'admin_gudang' => 'Admin Gudang',
+    'pemeriksa_kualitas' => 'Pemeriksa Kualitas',
+    'operator' => 'Operator',
+  ];
+  $peranRaw = strtolower((string) ($user->peran ?? 'admin_gudang'));
+  $peranLabel = $peranLabels[$peranRaw] ?? str_replace('_', ' ', $peranRaw);
+  $inisial = strtoupper(mb_substr($user->nama_lengkap ?? 'AG', 0, 2));
+  $terdaftar = !empty($user?->dibuat_pada)
+    ? \Illuminate\Support\Carbon::parse($user->dibuat_pada)->format('d M Y')
+    : '-';
+  $itemsNotif = $peringatanGudang ?? [];
+  $totalNotif = (int) ($jumlahPeringatan ?? count($itemsNotif));
+@endphp
+
 <header
-  x-data="{ isApplicationMenuOpen: false }"
-  @keydown.window="(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $refs.searchInput?.focus(); } }"
-  class="sticky top-0 z-40 flex w-full shrink-0 border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900"
+  x-data="{ isApplicationMenuOpen: false, profileModal: false, showPass: false }"
+  @keydown.window="(e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $refs.searchInput?.focus(); }
+    if (e.key === 'Escape') { profileModal = false; showPass = false; }
+  }"
+  class="sticky top-0 z-40 flex w-full shrink-0 border-b border-gray-200/80 bg-white/90 backdrop-blur-md dark:border-gray-800 dark:bg-gray-900/90"
 >
   <div class="flex grow flex-col items-center justify-between xl:flex-row xl:px-6">
-    
+
     <!-- Sisi Kiri Header -->
-    <div class="flex w-full items-center justify-between gap-2 border-b border-gray-200 px-3 py-3 sm:gap-4 xl:justify-normal xl:border-b-0 xl:px-0 xl:py-4 dark:border-gray-800">
-      
-      <!-- Tombol Buka/Tutup Sidebar -->
+    <div class="flex w-full items-center justify-between gap-3 border-b border-gray-200/70 px-3 py-3 sm:gap-4 xl:justify-normal xl:border-b-0 xl:px-0 xl:py-3.5 dark:border-gray-800">
       <button
         type="button"
         @click.stop="sidebarToggle = !sidebarToggle"
         aria-label="Buka/Tutup Menu Samping"
-        class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-transparent text-gray-500 transition-all hover:bg-gray-50 hover:text-gray-800 lg:size-11 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700/50 dark:hover:text-white"
+        class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-gray-50/70 text-gray-600 transition hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
       >
-        <svg x-show="sidebarToggle && window.innerWidth < 1280" class="size-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <svg x-show="sidebarToggle && window.innerWidth < 1280" class="size-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M18 6L6 18M6 6l12 12" />
         </svg>
         <svg x-show="!sidebarToggle || window.innerWidth >= 1280" width="16" height="12" viewBox="0 0 16 12" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -23,172 +43,321 @@
         </svg>
       </button>
 
-      <!-- Logo Mobile -->
-      <a href="{{ route('dashboard') }}" class="xl:hidden font-bold text-lg text-gray-800 dark:text-white">
-        WMS <span class="text-blue-600">GUDANG</span>
+      <a href="{{ route('dashboard') }}" class="flex items-center gap-2 text-base font-extrabold tracking-tight text-gray-900 xl:hidden dark:text-white">
+        <span class="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-xs text-white shadow-xs">W</span>
+        <span>WMS <span class="text-blue-600">GUDANG</span></span>
       </a>
 
-      <!-- Tombol Menu Mobile Kanan -->
+      <div class="hidden items-center gap-2.5 xl:flex">
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20">
+          <span class="size-1.5 rounded-full bg-emerald-500"></span>
+          Sistem Aktif
+        </span>
+        <span class="text-xs font-medium text-gray-400 dark:text-gray-500">
+          {{ \Illuminate\Support\Carbon::now('Asia/Jakarta')->format('d M Y') }} • WIB
+        </span>
+      </div>
+
       <button
         type="button"
         @click="isApplicationMenuOpen = !isApplicationMenuOpen"
-        class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-gray-700 hover:bg-gray-50 xl:hidden dark:text-gray-400 dark:hover:bg-gray-800"
+        aria-label="Menu Aksi"
+        class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 text-gray-700 transition hover:bg-gray-50 xl:hidden dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="1.25" /><circle cx="19" cy="12" r="1.25" /><circle cx="5" cy="12" r="1.25" />
         </svg>
       </button>
-
-      <!-- Kolom Pencarian Cepat (Desktop) -->
-      <div class="hidden xl:block">
-        <form action="#" method="GET">
-          <div class="w-96">
-            <div class="relative flex h-11 w-full items-center rounded-xl border border-gray-200 bg-transparent px-3.5 focus-within:border-blue-500 dark:border-gray-800 dark:bg-white/5">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 20 20" class="size-5 text-gray-500">
-                <path d="M14.382 14.383l3.325 3.326m-1.249-8.334a7.082 7.082 0 01-7.083 7.081 7.082 7.082 0 110-14.163 7.082 7.082 0 017.083 7.082z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <input
-                x-ref="searchInput"
-                type="text"
-                name="q"
-                placeholder="Cari kode SKU, nomor PO, atau rak..."
-                class="h-full flex-1 border-0 bg-transparent px-2.5 text-sm text-gray-800 outline-none placeholder:text-gray-400 dark:text-white"
-              />
-              <span @click="$refs.searchInput.focus()" class="cursor-pointer rounded-lg border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400">
-                Ctrl K
-              </span>
-            </div>
-          </div>
-        </form>
-      </div>
     </div>
 
     <!-- Sisi Kanan Header -->
     <div
-      class="w-full items-center justify-between gap-4 px-5 py-4 xl:flex xl:justify-end xl:px-0"
+      class="w-full items-center justify-between gap-3 px-4 py-3 xl:flex xl:justify-end xl:px-0"
       :class="isApplicationMenuOpen ? 'flex' : 'hidden'"
     >
-      <div class="flex items-center gap-3">
-        
-        <!-- Tombol Mode Gelap / Terang -->
-        <button
-          type="button"
-          @click.prevent="darkMode = !darkMode"
-          class="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-transparent text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-          aria-label="Ubah Tema"
-        >
-          <svg x-show="darkMode" xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.5" />
-            <path d="M12 2v2m0 16v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M2 12h2m16 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-          </svg>
-          <svg x-show="!darkMode" xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 20 20">
-            <path d="M6.247 6.668a6.668 6.668 0 0011.207 4.885A7.708 7.708 0 118.03 2.129a6.645 6.645 0 00-1.783 4.54z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+      <div class="flex items-center gap-2.5">
 
-        @php
-          $jmlMenipis = isset($stokMenipis) ? $stokMenipis->count() : 0;
-          $jmlPoPending = $poPending ?? 0;
-          $totalNotif = $jmlMenipis + $jmlPoPending;
-        @endphp
-
-        <!-- Dropdown Notifikasi Peringatan Stok -->
+        <!-- Notifikasi Peringatan Gudang -->
         <div class="relative" x-data="{ notifOpen: false, hasUnread: {{ $totalNotif > 0 ? 'true' : 'false' }} }" @click.outside="notifOpen = false">
           <button
             type="button"
             @click="notifOpen = !notifOpen; hasUnread = false"
-            class="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-transparent text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+            aria-label="Peringatan Gudang"
+            class="relative inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 transition hover:border-blue-200 hover:bg-blue-50/50 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
           >
-            <span x-show="hasUnread" class="absolute right-0 -top-0.5 z-10 flex h-2.5 w-2.5">
-              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75"></span>
-              <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500"></span>
-            </span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 20 20">
+            @if($totalNotif > 0)
+              <span class="absolute -top-1.5 -right-1.5 z-10 flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow-xs tabular-nums">
+                {{ $totalNotif > 99 ? '99+' : $totalNotif }}
+              </span>
+            @else
+              <span x-show="hasUnread" class="absolute top-1.5 right-1.5 flex size-2">
+                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
+                <span class="relative inline-flex size-2 rounded-full bg-amber-500"></span>
+              </span>
+            @endif
+            <svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" fill="none" viewBox="0 0 20 20">
               <path d="M9.861 1.876v1.25m0 0a5.625 5.625 0 015.625 5.625v6.041H4.236V8.751a5.625 5.625 0 015.625-5.625zm-1.25 14.166h2.5m-7.917-2.5h13.334" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
 
-          <!-- Isi Dropdown Notifikasi -->
           <div
             x-show="notifOpen"
             x-transition
             style="display: none;"
-            class="absolute right-0 mt-2 w-80 rounded-2xl border border-gray-200 bg-white p-3 shadow-lg dark:border-gray-800 dark:bg-gray-900"
+            class="absolute right-0 mt-2.5 w-80 overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xl ring-1 ring-black/5 dark:border-gray-800 dark:bg-gray-900"
           >
-            <div class="flex items-center justify-between border-b border-gray-100 pb-2.5 dark:border-gray-800">
-              <h5 class="text-sm font-semibold text-gray-800 dark:text-white">Peringatan Gudang</h5>
-              <span class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-600">{{ $totalNotif }} Info</span>
+            <div class="flex items-center justify-between border-b border-gray-100 bg-gray-50/70 px-4 py-3 dark:border-gray-800 dark:bg-gray-800/50">
+              <div>
+                <h5 class="text-xs font-bold uppercase tracking-wider text-gray-800 dark:text-white">Peringatan Gudang</h5>
+                <p class="text-[11px] text-gray-400">Ringkasan operasional real-time</p>
+              </div>
+              <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums {{ $totalNotif > 0 ? 'bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-200' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400' }}">
+                {{ $totalNotif }} Info
+              </span>
             </div>
-            <div class="mt-2 max-h-72 space-y-2 overflow-y-auto">
-              @if($jmlMenipis > 0)
-                <a href="{{ route('dashboard') }}" class="block rounded-lg p-2.5 hover:bg-gray-50 dark:hover:bg-gray-800">
-                  <p class="text-xs font-semibold text-rose-600">Stok Minimum Tercapai</p>
-                  <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-300">Ada {{ $jmlMenipis }} barang yang perlu segera di-restok.</p>
-                </a>
-              @endif
-              @if($jmlPoPending > 0)
-                <a href="{{ route('dashboard') }}" class="block rounded-lg p-2.5 hover:bg-gray-50 dark:hover:bg-gray-800">
-                  <p class="text-xs font-semibold text-amber-600">Menunggu Persetujuan PO</p>
-                  <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{{ $jmlPoPending }} Pesanan Pembelian menunggu persetujuan.</p>
-                </a>
-              @endif
-              @if($totalNotif === 0)
-                <p class="py-4 text-center text-xs text-gray-400">Tidak ada peringatan baru.</p>
+
+            <div class="max-h-72 divide-y divide-gray-100 overflow-y-auto p-1.5 dark:divide-gray-800">
+              @if(empty($itemsNotif))
+                <div class="py-7 text-center">
+                  <p class="text-xs font-medium text-gray-500">Tidak ada peringatan baru.</p>
+                  <p class="mt-0.5 text-[11px] text-gray-400">Stok, rak, dan pengiriman aman.</p>
+                </div>
+              @else
+                @foreach($itemsNotif as $item)
+                  @php
+                    $warna = match($item['tingkat'] ?? 'info') {
+                      'danger'  => ['dot' => 'bg-rose-500',  'title' => 'text-rose-700 dark:text-rose-400',  'bg' => 'hover:bg-rose-50/60 dark:hover:bg-rose-500/10'],
+                      'warning' => ['dot' => 'bg-amber-500', 'title' => 'text-amber-700 dark:text-amber-400', 'bg' => 'hover:bg-amber-50/60 dark:hover:bg-amber-500/10'],
+                      default   => ['dot' => 'bg-blue-500',  'title' => 'text-blue-700 dark:text-blue-400',  'bg' => 'hover:bg-blue-50/60 dark:hover:bg-blue-500/10'],
+                    };
+                  @endphp
+                  <a href="{{ $item['url'] ?? '#' }}" class="flex items-start gap-2.5 rounded-xl p-2.5 transition {{ $warna['bg'] }}">
+                    <span class="mt-1.5 size-2 shrink-0 rounded-full {{ $warna['dot'] }}"></span>
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-xs font-semibold {{ $warna['title'] }}">{{ $item['judul'] }}</p>
+                      <p class="mt-0.5 text-[11px] leading-snug text-gray-600 dark:text-gray-300">{{ $item['detail'] }}</p>
+                    </div>
+                  </a>
+                @endforeach
               @endif
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Dropdown Profil Pengguna -->
-      <div class="relative" x-data="{ userOpen: false }" @click.outside="userOpen = false">
-        <button
-          type="button"
-          @click="userOpen = !userOpen"
-          class="flex items-center gap-3 text-gray-700 dark:text-gray-300"
-        >
-          <span class="flex size-10 items-center justify-center rounded-xl bg-blue-600 font-bold uppercase text-white">
-            {{ substr(Auth::user()->nama_lengkap ?? 'AG', 0, 2) }}
-          </span>
-          <div class="text-left hidden sm:block">
-            <span class="block text-sm font-medium">{{ Auth::user()->nama_lengkap ?? 'Admin Gudang' }}</span>
-            <span class="block text-xs text-gray-400 capitalize">{{ str_replace('_', ' ', Auth::user()->peran ?? 'admin_gudang') }}</span>
-          </div>
-          <svg class="size-4 text-gray-500 transition-transform" :class="userOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 20 20">
-            <path d="M4.792 7.396L10 12.604l5.208-5.208" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+        <div class="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-800"></div>
 
-        <!-- Menu Profil -->
-        <div
-          x-show="userOpen"
-          x-transition
-          style="display: none;"
-          class="absolute right-0 mt-2 w-60 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-800 dark:bg-gray-900"
-        >
-          <div class="border-b border-gray-100 px-3 py-2 dark:border-gray-800">
-            <p class="text-sm font-medium text-gray-800 dark:text-white">{{ Auth::user()->nama_lengkap ?? 'Admin Gudang' }}</p>
-            <p class="text-xs text-gray-500">{{ Auth::user()->email ?? 'admin@gudang.id' }}</p>
-          </div>
-          <div class="py-1">
-            <a href="#" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
-              Profil Saya
-            </a>
-            <a href="#" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
-              Pengaturan Akun
-            </a>
-          </div>
-          <div class="border-t border-gray-100 pt-1 dark:border-gray-800">
-            <form action="{{ route('logout') }}" method="POST">
-              @csrf
-              <button type="submit" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10">
-                Keluar Sistem
+        <!-- Dropdown Profil Pengguna -->
+        <div class="relative" x-data="{ userOpen: false }" @click.outside="userOpen = false">
+          <button
+            type="button"
+            @click="userOpen = !userOpen"
+            class="flex items-center gap-2.5 rounded-xl border border-gray-200/80 bg-gray-50/60 py-1.5 pr-3 pl-1.5 text-gray-700 transition hover:border-gray-300 hover:bg-gray-100/80 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            <span class="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold uppercase text-white shadow-xs">
+              {{ $inisial }}
+            </span>
+            <div class="hidden text-left sm:block">
+              <span class="block text-xs font-semibold leading-tight text-gray-900 dark:text-white">{{ $user->nama_lengkap ?? 'Admin Gudang' }}</span>
+              <span class="block text-[11px] leading-tight text-gray-500 dark:text-gray-400">{{ $peranLabel }}</span>
+            </div>
+            <svg class="size-4 text-gray-400 transition-transform duration-150" :class="userOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 20 20">
+              <path d="M4.792 7.396L10 12.604l5.208-5.208" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <div
+            x-show="userOpen"
+            x-transition
+            style="display: none;"
+            class="absolute right-0 mt-2.5 w-64 overflow-hidden rounded-2xl border border-gray-200/90 bg-white p-1.5 shadow-xl ring-1 ring-black/5 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <div class="border-b border-gray-100 px-3 py-2.5 dark:border-gray-800">
+              <p class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ $user->nama_lengkap ?? 'Admin Gudang' }}</p>
+              <p class="truncate text-xs text-gray-500">{{ $user->email ?? 'admin@gudang.id' }}</p>
+            </div>
+            <div class="py-1">
+              <button
+                type="button"
+                @click="userOpen = false; showPass = false; profileModal = true"
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                <svg class="size-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                </svg>
+                Profil &amp; Edit Akun
               </button>
-            </form>
+              <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
+                Beranda Gudang
+              </a>
+              @if(Route::has('kartu-stok.index'))
+                <a href="{{ route('kartu-stok.index') }}" class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
+                  Kartu Stok
+                </a>
+              @endif
+            </div>
+            <div class="border-t border-gray-100 pt-1 dark:border-gray-800">
+              <form action="{{ route('logout') }}" method="POST">
+                @csrf
+                <button type="submit" class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:hover:bg-rose-500/10">
+                  Keluar Sistem
+                </button>
+              </form>
+            </div>
           </div>
         </div>
       </div>
-
     </div>
   </div>
+
+  <!-- Teleport ke <body> agar tidak terpotong sticky/overflow header -->
+  <template x-teleport="body">
+    <div
+      x-show="profileModal"
+      x-transition:enter="transition ease-out duration-150"
+      x-transition:enter-start="opacity-0"
+      x-transition:enter-end="opacity-100"
+      x-transition:leave="transition ease-in duration-100"
+      x-transition:leave-start="opacity-100"
+      x-transition:leave-end="opacity-0"
+      style="display: none;"
+      @mousedown.self="profileModal = false; showPass = false"
+      class="fixed inset-0 z-[9999] flex items-center justify-center bg-gray-950/60 p-4 backdrop-blur-xs"
+    >
+      <div
+        @mousedown.stop
+        class="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-gray-200/90 bg-white shadow-2xl ring-1 ring-black/5 dark:border-gray-800 dark:bg-gray-900"
+      >
+        <!-- Banner Atas -->
+        <div class="relative bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-6 py-5 text-white">
+          <button
+            type="button"
+            @click="profileModal = false; showPass = false"
+            aria-label="Tutup Modal Profil"
+            class="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-xl bg-white/15 text-sm text-white transition hover:bg-white/25"
+          >
+            ✕
+          </button>
+          <div class="flex items-center gap-4 pr-8">
+            <span class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-lg font-extrabold tracking-wide text-white ring-2 ring-white/40 backdrop-blur-xs">
+              {{ $inisial }}
+            </span>
+            <div class="min-w-0">
+              <h3 class="truncate text-base font-bold">{{ $user->nama_lengkap ?? 'Admin Gudang' }}</h3>
+              <p class="truncate text-xs text-blue-100">{{ $user->email ?? 'admin@gudang.id' }}</p>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                  {{ $peranLabel }}
+                </span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100 ring-1 ring-inset ring-emerald-300/40">
+                  <span class="size-1.5 rounded-full bg-emerald-300"></span>
+                  {{ ($user->aktif ?? true) ? 'Aktif' : 'Nonaktif' }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Isi Scrollable -->
+        <div class="space-y-5 overflow-y-auto p-6">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="rounded-2xl border border-gray-100 bg-gray-50/80 px-4 py-3 dark:border-gray-800 dark:bg-gray-800/60">
+              <p class="text-[11px] font-medium text-gray-400">Kode Peran</p>
+              <p class="mt-0.5 font-mono text-xs font-bold text-gray-800 dark:text-gray-200">{{ $peranRaw }}</p>
+            </div>
+            <div class="rounded-2xl border border-gray-100 bg-gray-50/80 px-4 py-3 dark:border-gray-800 dark:bg-gray-800/60">
+              <p class="text-[11px] font-medium text-gray-400">Terdaftar Sejak</p>
+              <p class="mt-0.5 text-xs font-bold text-gray-800 dark:text-gray-200">{{ $terdaftar }}</p>
+            </div>
+          </div>
+
+          @if(Route::has('profil.update'))
+            <form action="{{ route('profil.update') }}" method="POST" class="space-y-4">
+              @csrf
+              @method('PATCH')
+
+              <div>
+                <label class="mb-1.5 block text-xs font-semibold text-gray-700 dark:text-gray-300">Nama Lengkap</label>
+                <input
+                  type="text"
+                  name="nama_lengkap"
+                  value="{{ old('nama_lengkap', $user->nama_lengkap ?? '') }}"
+                  required
+                  class="h-11 w-full rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 text-sm font-medium text-gray-900 transition outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                >
+              </div>
+
+              <div>
+                <div class="mb-1.5 flex items-center justify-between">
+                  <label class="text-xs font-semibold text-gray-700 dark:text-gray-300">Kata Sandi Baru</label>
+                  <span class="text-[11px] text-gray-400">Opsional • min. 8 karakter</span>
+                </div>
+                <div class="relative">
+                  <input
+                    :type="showPass ? 'text' : 'password'"
+                    name="kata_sandi"
+                    minlength="8"
+                    placeholder="Kosongkan jika tidak ingin mengubah"
+                    class="h-11 w-full rounded-xl border border-gray-200 bg-gray-50/50 pr-11 pl-3.5 text-sm text-gray-900 transition outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                  >
+                  <button
+                    type="button"
+                    @click="showPass = !showPass"
+                    :aria-label="showPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'"
+                    class="absolute inset-y-0 right-2 my-auto inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+                  >
+                    <!-- Mata tertutup (saat password terlihat) -->
+                    <svg x-show="showPass" style="display: none;" class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+                    </svg>
+                    <!-- Mata terbuka (saat password tersembunyi) -->
+                    <svg x-show="!showPass" class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-gray-800">
+                @if($peranRaw === 'admin_sistem' && Route::has('pengguna.index'))
+                  <a href="{{ route('pengguna.index') }}" class="text-xs font-semibold text-blue-600 hover:underline">
+                    Kelola Pengguna →
+                  </a>
+                @else
+                  <span class="text-[11px] text-gray-400">Perubahan peran diatur Admin Sistem.</span>
+                @endif
+
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    @click="profileModal = false; showPass = false"
+                    class="rounded-xl border border-gray-200 px-4 py-2.5 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:from-blue-700 hover:to-indigo-700"
+                  >
+                    Simpan Profil
+                  </button>
+                </div>
+              </div>
+            </form>
+          @else
+            <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-gray-800">
+              <span class="text-[11px] text-gray-400">Tambahkan route <code class="font-mono">profil.update</code> untuk mengaktifkan simpan.</span>
+              <button
+                type="button"
+                @click="profileModal = false; showPass = false"
+                class="rounded-xl bg-gray-900 px-4 py-2 text-xs font-semibold text-white hover:bg-gray-800 dark:bg-gray-700"
+              >
+                Tutup
+              </button>
+            </div>
+          @endif
+        </div>
+      </div>
+    </div>
+  </template>
 </header>

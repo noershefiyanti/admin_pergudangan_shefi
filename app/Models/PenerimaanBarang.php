@@ -7,16 +7,22 @@ use Illuminate\Database\Eloquent\Model;
 class PenerimaanBarang extends Model
 {
     protected $table = 'penerimaan_barang';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'nomor_penerimaan',
         'pesanan_pembelian_id',
-        'gudang_id',
-        'pengguna_id',
         'tanggal_terima',
+        'nomor_surat_jalan_pemasok',
         'status',
-        'catatan',
+        'diterima_oleh',
+        'diperiksa_oleh',
+    ];
+
+    protected $casts = [
+        'tanggal_terima' => 'date',
     ];
 
     public function pesananPembelian()
@@ -24,14 +30,14 @@ class PenerimaanBarang extends Model
         return $this->belongsTo(PesananPembelian::class, 'pesanan_pembelian_id');
     }
 
-    public function gudang()
+    public function penerima()
     {
-        return $this->belongsTo(Gudang::class, 'gudang_id');
+        return $this->belongsTo(Pengguna::class, 'diterima_oleh');
     }
 
-    public function pengguna()
+    public function pemeriksa()
     {
-        return $this->belongsTo(Pengguna::class, 'pengguna_id');
+        return $this->belongsTo(Pengguna::class, 'diperiksa_oleh');
     }
 
     public function rincian()

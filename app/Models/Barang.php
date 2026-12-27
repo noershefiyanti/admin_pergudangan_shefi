@@ -7,18 +7,23 @@ use Illuminate\Database\Eloquent\Model;
 class Barang extends Model
 {
     protected $table = 'barang';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'kategori_id',
-        'kode_barang',
+        'kode_sku',
+        'kode_batang',
         'nama_barang',
         'satuan',
-        'harga_beli',
-        'harga_jual',
         'stok_minimum',
-        'deskripsi',
-        'gambar',
+        'metode_keluar',
+        'punya_kedaluwarsa',
+    ];
+
+    protected $casts = [
+        'punya_kedaluwarsa' => 'boolean',
     ];
 
     public function kategori()
@@ -49,10 +54,5 @@ class Barang extends Model
     public function rincianPesananPenjualan()
     {
         return $this->hasMany(RincianPesananPenjualan::class, 'barang_id');
-    }
-
-    public function rincianPenghitunganFisik()
-    {
-        return $this->hasMany(RincianPenghitunganFisik::class, 'barang_id');
     }
 }

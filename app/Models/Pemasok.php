@@ -7,13 +7,14 @@ use Illuminate\Database\Eloquent\Model;
 class Pemasok extends Model
 {
     protected $table = 'pemasok';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'kode_pemasok',
         'nama_pemasok',
-        'no_telepon',
-        'email',
+        'telepon',
         'alamat',
     ];
 

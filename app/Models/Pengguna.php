@@ -26,6 +26,10 @@ class Pengguna extends Authenticatable
         'kata_sandi',
     ];
 
+    protected $casts = [
+        'aktif' => 'boolean',
+    ];
+
     // Wajib agar Auth::attempt() membaca kolom `kata_sandi`
     public function getAuthPassword()
     {
@@ -42,13 +46,43 @@ class Pengguna extends Authenticatable
         return $this->hasMany(PesananPembelian::class, 'dibuat_oleh');
     }
 
+    public function pesananPembelianDisetujui()
+    {
+        return $this->hasMany(PesananPembelian::class, 'disetujui_oleh');
+    }
+
     public function pesananPenjualanDibuat()
     {
         return $this->hasMany(PesananPenjualan::class, 'dibuat_oleh');
     }
 
+    public function penerimaanDiterima()
+    {
+        return $this->hasMany(PenerimaanBarang::class, 'diterima_oleh');
+    }
+
+    public function penerimaanDiperiksa()
+    {
+        return $this->hasMany(PenerimaanBarang::class, 'diperiksa_oleh');
+    }
+
+    public function daftarAmbilBarang()
+    {
+        return $this->hasMany(DaftarAmbilBarang::class, 'diambil_oleh');
+    }
+
+    public function suratJalanDikirim()
+    {
+        return $this->hasMany(SuratJalan::class, 'dikirim_oleh');
+    }
+
     public function penghitunganFisikDibuat()
     {
         return $this->hasMany(PenghitunganFisik::class, 'dibuat_oleh');
+    }
+
+    public function penghitunganFisikDisetujui()
+    {
+        return $this->hasMany(PenghitunganFisik::class, 'disetujui_oleh');
     }
 }

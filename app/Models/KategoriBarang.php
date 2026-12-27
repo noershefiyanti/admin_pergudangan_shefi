@@ -7,11 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 class KategoriBarang extends Model
 {
     protected $table = 'kategori_barang';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'nama_kategori',
-        'deskripsi',
     ];
 
     public function barang()

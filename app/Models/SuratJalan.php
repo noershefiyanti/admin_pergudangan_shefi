@@ -7,19 +7,31 @@ use Illuminate\Database\Eloquent\Model;
 class SuratJalan extends Model
 {
     protected $table = 'surat_jalan';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'nomor_surat_jalan',
         'pesanan_penjualan_id',
         'tanggal_kirim',
-        'kurir',
-        'nomor_resi',
-        'status_pengiriman',
+        'nama_pengemudi',
+        'nomor_kendaraan',
+        'status',
+        'dikirim_oleh',
+    ];
+
+    protected $casts = [
+        'tanggal_kirim' => 'date',
     ];
 
     public function pesananPenjualan()
     {
         return $this->belongsTo(PesananPenjualan::class, 'pesanan_penjualan_id');
+    }
+
+    public function pengirim()
+    {
+        return $this->belongsTo(Pengguna::class, 'dikirim_oleh');
     }
 }

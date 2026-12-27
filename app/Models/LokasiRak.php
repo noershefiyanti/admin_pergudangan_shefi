@@ -7,13 +7,20 @@ use Illuminate\Database\Eloquent\Model;
 class LokasiRak extends Model
 {
     protected $table = 'lokasi_rak';
-    public $timestamps = false;
+
+    const CREATED_AT = 'dibuat_pada';
+    const UPDATED_AT = 'diperbarui_pada';
 
     protected $fillable = [
         'gudang_id',
+        'zona',
         'kode_rak',
-        'nama_rak',
-        'keterangan',
+        'kapasitas',
+        'status_terkunci',
+    ];
+
+    protected $casts = [
+        'status_terkunci' => 'boolean',
     ];
 
     public function gudang()
@@ -26,13 +33,13 @@ class LokasiRak extends Model
         return $this->hasMany(StokPersediaan::class, 'lokasi_rak_id');
     }
 
-    public function rincianPenerimaanBarang()
+    public function mutasiStok()
     {
-        return $this->hasMany(RincianPenerimaanBarang::class, 'lokasi_rak_id');
+        return $this->hasMany(MutasiStok::class, 'lokasi_rak_id');
     }
 
-    public function daftarAmbilBarang()
+    public function rincianPenerimaanBarang()
     {
-        return $this->hasMany(DaftarAmbilBarang::class, 'lokasi_rak_id');
+        return $this->hasMany(RincianPenerimaanBarang::class, 'lokasi_rak_tujuan_id');
     }
 }

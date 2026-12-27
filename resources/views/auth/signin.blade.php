@@ -32,7 +32,7 @@
               <span class="block text-xs font-medium text-gray-500 dark:text-gray-400">Warehouse Management</span>
             </div>
           </div>
-
+{{-- 
           <button
             type="button"
             @click="darkMode = !darkMode; localStorage.setItem('darkMode', darkMode)"
@@ -46,7 +46,7 @@
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
             </svg>
-          </button>
+          </button> --}}
         </div>
 
         <!-- Judul -->

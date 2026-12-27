@@ -11,9 +11,10 @@ class DaftarAmbilBarang extends Model
 
     protected $fillable = [
         'pesanan_penjualan_id',
-        'barang_id',
-        'lokasi_rak_id',
-        'jumlah_ambil',
+        'stok_persediaan_id',
+        'jumlah_harus_diambil',
+        'jumlah_sudah_diambil',
+        'diambil_oleh',
         'status',
     ];
 
@@ -22,13 +23,13 @@ class DaftarAmbilBarang extends Model
         return $this->belongsTo(PesananPenjualan::class, 'pesanan_penjualan_id');
     }
 
-    public function barang()
+    public function stokPersediaan()
     {
-        return $this->belongsTo(Barang::class, 'barang_id');
+        return $this->belongsTo(StokPersediaan::class, 'stok_persediaan_id');
     }
 
-    public function lokasiRak()
+    public function operator()
     {
-        return $this->belongsTo(LokasiRak::class, 'lokasi_rak_id');
+        return $this->belongsTo(Pengguna::class, 'diambil_oleh');
     }
 }

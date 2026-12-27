@@ -12,9 +12,8 @@ class RincianPesananPenjualan extends Model
     protected $fillable = [
         'pesanan_penjualan_id',
         'barang_id',
-        'jumlah',
-        'harga_satuan',
-        'subtotal',
+        'jumlah_dipesan',
+        'jumlah_diambil',
     ];
 
     public function pesananPenjualan()

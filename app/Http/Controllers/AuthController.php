@@ -83,6 +83,25 @@ class AuthController extends Controller
         return redirect('/dashboard');
     }
 
+    public function updateProfile(Request $request)
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'nama_lengkap' => ['required', 'string', 'max:120'],
+            'kata_sandi'   => ['nullable', 'string', 'min:8', 'max:100'],
+        ]);
+
+        $payload = ['nama_lengkap' => trim($validated['nama_lengkap'])];
+        if (!empty($validated['kata_sandi'])) {
+            $payload['kata_sandi'] = \Illuminate\Support\Facades\Hash::make($validated['kata_sandi']);
+        }
+
+        $user->update($payload);
+
+        return back()->with('success', 'Profil berhasil diperbarui.');
+    }
+
     public function logout(Request $request)
     {
         Auth::logout();
