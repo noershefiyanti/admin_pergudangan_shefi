@@ -4,6 +4,11 @@
 
 @section('content')
 @php
+  /** @var \App\Models\Pengguna|null $user */
+  $user = Auth::user();
+  $canViewPemasok = $user?->can('viewAny', \App\Models\Pemasok::class) ?? false;
+  $canCreatePo = $user?->can('create', \App\Models\PesananPembelian::class) ?? false;
+
   $statusOptions = [
     ['id' => 'draft', 'nama' => 'Draft'],
     ['id' => 'disetujui', 'nama' => 'Disetujui'],
@@ -12,10 +17,16 @@
     ['id' => 'dibatalkan', 'nama' => 'Dibatalkan'],
   ];
 
-  $poArray = $pesanan->map(function ($row) {
-    $totalNilai = $row->rincian->sum(fn($r) => $r->jumlah_dipesan * $r->harga_satuan);
-    $totalQty = $row->rincian->sum('jumlah_dipesan');
-    $totalDiterima = $row->rincian->sum('jumlah_diterima');
+  $pesananCollection = collect($pesanan ?? []);
+  $barangCollection = collect($barangList ?? []);
+  $pemasokCollection = collect($pemasokList ?? []);
+
+  $poArray = $pesananCollection->map(function ($row) use ($user) {
+    $rincian = collect($row->rincian ?? []);
+    $totalNilai = $rincian->sum(fn($r) => ($r->jumlah_dipesan ?? 0) * ($r->harga_satuan ?? 0));
+    $totalQty = $rincian->sum('jumlah_dipesan');
+    $totalDiterima = $rincian->sum('jumlah_diterima');
+    $status = strtolower((string) ($row->status ?? 'draft'));
 
     return [
       'id' => $row->id,
@@ -23,37 +34,41 @@
       'pemasok_nama' => $row->pemasok->nama_pemasok ?? '-',
       'pemasok_kode' => $row->pemasok->kode_pemasok ?? '',
       'tanggal_pesan' => $row->tanggal_pesan ? $row->tanggal_pesan->format('d M Y') : '-',
-      'status' => strtolower($row->status ?? 'draft'),
+      'status' => $status,
       'pembuat' => $row->pembuat->nama_lengkap ?? '-',
       'penyetuju' => $row->penyetuju->nama_lengkap ?? '-',
-      'total_item' => $row->rincian->count(),
+      'total_item' => $rincian->count(),
       'total_qty' => (int) $totalQty,
       'total_diterima' => (int) $totalDiterima,
       'total_nilai' => (float) $totalNilai,
+      'can_approve' => $status === 'draft' && ($user?->can('approve', $row) ?? ($user?->can('update', $row) ?? false)),
+      'can_delete' => in_array($status, ['draft', 'dibatalkan'], true) && ($user?->can('delete', $row) ?? false),
       'approve_url' => route('pesanan-pembelian.approve', $row->id),
       'delete_url' => route('pesanan-pembelian.destroy', $row->id),
-      'rincian' => $row->rincian->map(fn($r) => [
+      'rincian' => $rincian->map(fn($r) => [
         'kode_sku' => $r->barang->kode_sku ?? '-',
         'nama_barang' => $r->barang->nama_barang ?? '-',
         'satuan' => $r->barang->satuan ?? 'Pcs',
-        'jumlah_dipesan' => (int) $r->jumlah_dipesan,
-        'jumlah_diterima' => (int) $r->jumlah_diterima,
-        'harga_satuan' => (float) $r->harga_satuan,
+        'jumlah_dipesan' => (int) ($r->jumlah_dipesan ?? 0),
+        'jumlah_diterima' => (int) ($r->jumlah_diterima ?? 0),
+        'harga_satuan' => (float) ($r->harga_satuan ?? 0),
       ])->values(),
     ];
   })->values();
 
-  $barangOptions = $barangList->map(fn($b) => [
+  $barangOptions = $barangCollection->map(fn($b) => [
     'id' => (string) $b->id,
-    'label' => $b->nama_barang . ' (' . $b->satuan . ')',
+    'label' => $b->nama_barang . ' (' . ($b->satuan ?? 'Pcs') . ')',
     'sub' => $b->kode_sku ?? '',
   ])->values();
 
-  $pemasokOptions = $pemasokList->map(fn($p) => [
+  $pemasokOptions = $pemasokCollection->map(fn($p) => [
     'id' => (string) $p->id,
     'label' => $p->nama_pemasok,
     'sub' => $p->kode_pemasok ?? '',
   ])->values();
+
+  $defaultDate = now()->format('Y-m-d');
 @endphp
 
 <div
@@ -68,6 +83,7 @@
     }),
 
     barangOptions: {{ Js::from($barangOptions) }},
+    defaultDate: @js($defaultDate),
 
     // Modal States
     addModal: false,
@@ -80,8 +96,8 @@
     // Form State
     nextRowId: 2,
     formItems: [{ _uid: 1, barang_id: '', jumlah_dipesan: 1, harga_satuan: 0 }],
-    selectedPemasokId: '{{ old('pemasok_id', '') }}',
-    selectedDate: '{{ old('tanggal_pesan', date('Y-m-d')) }}',
+    selectedPemasokId: @js((string) old('pemasok_id', '')),
+    selectedDate: @js((string) old('tanggal_pesan', $defaultDate)),
 
     // Detail & Delete State
     detailData: null,
@@ -96,6 +112,12 @@
     },
     get grandTotalNilai() {
       return this.rows.reduce((sum, r) => sum + (r.total_nilai || 0), 0);
+    },
+    get isFormValid() {
+      return Boolean(this.selectedPemasokId)
+        && Boolean(this.selectedDate)
+        && this.formItems.length > 0
+        && this.formItems.every(i => Boolean(i.barang_id) && (Number(i.jumlah_dipesan) || 0) >= 1);
     },
 
     formatRupiah(val) {
@@ -128,6 +150,9 @@
     },
 
     openAddModal() {
+      @if(!$canCreatePo)
+        return;
+      @endif
       window.dispatchEvent(new CustomEvent('wms-close-pickers'));
       this.addModal = true;
     },
@@ -139,7 +164,7 @@
       this.nextRowId = 2;
       this.formItems = [{ _uid: 1, barang_id: '', jumlah_dipesan: 1, harga_satuan: 0 }];
       this.selectedPemasokId = '';
-      this.selectedDate = '{{ date('Y-m-d') }}';
+      this.selectedDate = this.defaultDate;
     },
 
     addItemRow() {
@@ -161,6 +186,7 @@
       this.detailModal = true;
     },
     openDelete(item) {
+      if (!item || !item.can_delete) return;
       this.deleteUrl = item.delete_url;
       this.deleteName = item.nomor_po;
       this.deleteModal = true;
@@ -203,18 +229,23 @@
       <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Buat, setujui, dan pantau pesanan pembelian barang ke pemasok.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2.5">
-      <a href="{{ route('pemasok.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
-        <svg class="size-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/></svg>
-        Data Pemasok
-      </a>
-      <button
-        type="button"
-        @click="openAddModal()"
-        class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
-      >
-        <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
-        Buat PO Baru
-      </button>
+      @if($canViewPemasok)
+        <a href="{{ route('pemasok.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
+          <svg class="size-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/></svg>
+          Data Pemasok
+        </a>
+      @endif
+
+      @if($canCreatePo)
+        <button
+          type="button"
+          @click="openAddModal()"
+          class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
+        >
+          <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+          Buat PO Baru
+        </button>
+      @endif
     </div>
   </div>
 
@@ -356,8 +387,13 @@
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>
             </button>
 
-            <template x-if="item.status === 'draft'">
-              <form :action="item.approve_url" method="POST" class="inline">
+            <template x-if="item.can_approve">
+              <form
+                :action="item.approve_url"
+                method="POST"
+                @submit="if (!confirm('Setujui PO ' + item.nomor_po + '?')) $event.preventDefault()"
+                class="inline"
+              >
                 @csrf @method('PATCH')
                 <button
                   type="submit"
@@ -369,21 +405,24 @@
               </form>
             </template>
 
-            <button
-              type="button"
-              @click="openDelete(item)"
-              title="Hapus PO"
-              class="flex size-8 items-center justify-center rounded-lg border border-transparent text-gray-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:hover:border-rose-500/30 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
-            >
-              <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>
-            </button>
+            <template x-if="item.can_delete">
+              <button
+                type="button"
+                @click="openDelete(item)"
+                title="Hapus PO"
+                class="flex size-8 items-center justify-center rounded-lg border border-transparent text-gray-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:hover:border-rose-500/30 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
+              >
+                <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>
+              </button>
+            </template>
           </div>
         </td>
       </tr>
     </template>
   </x-datatable>
 
-  <!-- ===================== MODAL BUAT PO BARU (MODERN & PROFESIONAL) ===================== -->
+  <!-- ===================== MODAL BUAT PO BARU ===================== -->
+  @if($canCreatePo)
   <div
     x-show="addModal"
     x-transition.opacity.duration.200ms
@@ -438,25 +477,27 @@
               <input
                 type="text"
                 name="nomor_po"
-                value="{{ old('nomor_po', $suggestedNomorPo) }}"
+                value="{{ old('nomor_po', $suggestedNomorPo ?? '') }}"
                 required
                 class="h-11 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 font-mono text-sm font-semibold text-gray-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
             </div>
 
             <!-- Helper Dropdown Pemasok -->
-            <div data-picker="pemasok" @wms-change="if ($event.target.closest('[data-picker=pemasok]')) selectedPemasokId = $event.detail.value">
+            <div data-picker="pemasok" @wms-change="if ($event.target.closest('[data-picker=pemasok]')) selectedPemasokId = String($event.detail.value ?? '')">
               <div class="mb-1.5 flex items-center justify-between gap-2">
                 <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300">
                   Pemasok (Supplier) <span class="text-rose-500">*</span>
                 </label>
-                <a
-                  href="{{ route('pemasok.index') }}"
-                  class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 transition hover:text-blue-700 hover:underline dark:text-blue-400"
-                >
-                  <svg class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
-                  Add Pemasok
-                </a>
+                @if($canViewPemasok)
+                  <a
+                    href="{{ route('pemasok.index') }}"
+                    class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 transition hover:text-blue-700 hover:underline dark:text-blue-400"
+                  >
+                    <svg class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+                    Add Pemasok
+                  </a>
+                @endif
               </div>
               <x-select-search
                 name="pemasok_id"
@@ -470,7 +511,7 @@
             </div>
 
             <!-- Helper Date Picker Tanggal Pesan -->
-            <div data-picker="tanggal" @wms-change="if ($event.target.closest('[data-picker=tanggal]')) selectedDate = $event.detail.value">
+            <div data-picker="tanggal" @wms-change="if ($event.target.closest('[data-picker=tanggal]')) selectedDate = String($event.detail.value ?? '')">
               <label class="mb-1.5 block text-xs font-semibold text-gray-700 dark:text-gray-300">
                 Tanggal Pesan <span class="text-rose-500">*</span>
               </label>
@@ -553,7 +594,7 @@
                           <input
                             type="number"
                             :name="'items[' + index + '][jumlah_dipesan]'"
-                            x-model="row.jumlah_dipesan"
+                            x-model.number="row.jumlah_dipesan"
                             min="1"
                             required
                             class="h-10 w-full rounded-xl border border-gray-200 bg-gray-50/50 px-2.5 text-center text-xs font-semibold tabular-nums text-gray-900 outline-none transition focus:border-blue-500 focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
@@ -567,7 +608,7 @@
                             <input
                               type="number"
                               :name="'items[' + index + '][harga_satuan]'"
-                              x-model="row.harga_satuan"
+                              x-model.number="row.harga_satuan"
                               min="0"
                               step="0.01"
                               placeholder="0"
@@ -619,7 +660,8 @@
             </button>
             <button
               type="submit"
-              class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
+              :disabled="!isFormValid"
+              class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
               Simpan PO
@@ -629,6 +671,7 @@
       </form>
     </div>
   </div>
+  @endif
 
   <!-- ===================== MODAL DETAIL PO ===================== -->
   <div
@@ -650,7 +693,7 @@
       <div class="mb-4 flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-800">
         <div>
           <h3 class="font-mono text-lg font-bold text-gray-900 dark:text-white" x-text="detailData?.nomor_po"></h3>
-          <p class="text-xs text-gray-500" x-text="detailData?.pemasok_nama + ' • ' + detailData?.tanggal_pesan"></p>
+          <p class="text-xs text-gray-500" x-text="(detailData?.pemasok_nama || '-') + ' • ' + (detailData?.tanggal_pesan || '-')"></p>
         </div>
         <button type="button" @click="detailModal = false" class="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">✕</button>
       </div>

@@ -4,15 +4,26 @@
 
 @section('content')
 @php
+  /** @var \App\Models\Pengguna|null $user */
+  $user = Auth::user();
+  $canViewPo = $user?->can('viewAny', \App\Models\PesananPembelian::class) ?? false;
+  $canCreateGrn = $user?->can('create', \App\Models\PenerimaanBarang::class) ?? false;
+
   $statusOptions = [
     ['id' => 'MENUNGGU_QC', 'nama' => 'Menunggu QC'],
     ['id' => 'SIAP_SIMPAN_RAK', 'nama' => 'Siap Simpan Rak'],
     ['id' => 'SELESAI', 'nama' => 'Selesai'],
   ];
 
-  $grnArray = $penerimaan->map(function ($row) {
-    $totalLolos = $row->rincian->sum('jumlah_lolos');
-    $totalDitolak = $row->rincian->sum('jumlah_ditolak');
+  $grnCollection = collect($penerimaan ?? []);
+  $poAktifCollection = collect($poAktif ?? []);
+  $rakListCollection = collect($rakList ?? []);
+
+  $grnArray = $grnCollection->map(function ($row) use ($user) {
+    $rincian = collect($row->rincian ?? []);
+    $totalLolos = $rincian->sum('jumlah_lolos');
+    $totalDitolak = $rincian->sum('jumlah_ditolak');
+    $status = strtoupper((string) ($row->status ?? 'MENUNGGU_QC'));
 
     return [
       'id' => $row->id,
@@ -22,16 +33,19 @@
       'pemasok_kode' => $row->pesananPembelian->pemasok->kode_pemasok ?? '',
       'nomor_surat_jalan_pemasok' => $row->nomor_surat_jalan_pemasok,
       'tanggal_terima' => $row->tanggal_terima ? $row->tanggal_terima->format('d M Y') : '-',
-      'status' => strtoupper($row->status ?? 'MENUNGGU_QC'),
+      'status' => $status,
       'penerima' => $row->penerima->nama_lengkap ?? '-',
       'pemeriksa' => $row->pemeriksa->nama_lengkap ?? '-',
-      'total_item' => $row->rincian->count(),
+      'total_item' => $rincian->count(),
       'total_lolos' => (int) $totalLolos,
       'total_ditolak' => (int) $totalDitolak,
+      'can_qc' => $status === 'MENUNGGU_QC' && ($user?->can('verifyQc', $row) ?? ($user?->can('update', $row) ?? false)),
+      'can_simpan_rak' => $status === 'SIAP_SIMPAN_RAK' && ($user?->can('simpanRak', $row) ?? ($user?->can('update', $row) ?? false)),
+      'can_delete' => $status !== 'SELESAI' && ($user?->can('delete', $row) ?? false),
       'qc_url' => route('penerimaan-barang.qc', $row->id),
       'simpan_rak_url' => route('penerimaan-barang.simpan-rak', $row->id),
       'delete_url' => route('penerimaan-barang.destroy', $row->id),
-      'rincian' => $row->rincian->map(fn($r) => [
+      'rincian' => $rincian->map(fn($r) => [
         'kode_sku' => $r->barang->kode_sku ?? '-',
         'nama_barang' => $r->barang->nama_barang ?? '-',
         'satuan' => $r->barang->satuan ?? 'Pcs',
@@ -45,21 +59,21 @@
     ];
   })->values();
 
-  $poOptions = $poAktif->map(fn($po) => [
+  $poOptions = $poAktifCollection->map(fn($po) => [
     'id' => (string) $po->id,
     'label' => $po->nomor_po . ' - ' . ($po->pemasok->nama_pemasok ?? '-'),
-    'sub' => strtoupper($po->status),
+    'sub' => strtoupper((string) $po->status),
   ])->values();
 
-  $rakOptions = $rakList->map(fn($rak) => [
+  $rakOptions = $rakListCollection->map(fn($rak) => [
     'id' => (string) $rak->id,
     'label' => $rak->kode_rak . ' (' . ($rak->gudang->nama_gudang ?? '-') . ')',
     'sub' => $rak->zona ?? '',
   ])->values();
 
-  $poCatalog = $poAktif->mapWithKeys(function ($po) {
+  $poCatalog = $poAktifCollection->mapWithKeys(function ($po) {
     return [
-      (string) $po->id => $po->rincian->map(function ($r) {
+      (string) $po->id => collect($po->rincian ?? [])->map(function ($r) {
         $sisa = max(0, (int) $r->jumlah_dipesan - (int) $r->jumlah_diterima);
         return [
           'barang_id' => (string) $r->barang_id,
@@ -95,8 +109,8 @@
 
     toastShow: {{ session('success') || session('error') ? 'true' : 'false' }},
 
-    selectedPoId: '{{ old('pesanan_pembelian_id', '') }}',
-    selectedDate: '{{ old('tanggal_terima', date('Y-m-d')) }}',
+    selectedPoId: @js((string) old('pesanan_pembelian_id', '')),
+    selectedDate: @js((string) old('tanggal_terima', now()->format('Y-m-d'))),
     formItems: [],
 
     detailData: null,
@@ -155,7 +169,7 @@
     loadPoItems(poId) {
       const key = String(poId || '');
       const list = this.poCatalog[key] || [];
-      const today = '{{ now()->format('Ymd') }}';
+      const today = @js(now()->format('Ymd'));
       const defaultRak = this.rakOptions.length ? String(this.rakOptions[0].id) : '';
 
       this.formItems = list.map((item, idx) => ({
@@ -174,9 +188,13 @@
     },
 
     openAddModal() {
+      @if(!$canCreateGrn)
+        return;
+      @endif
       window.dispatchEvent(new CustomEvent('wms-close-pickers'));
-      if (!this.selectedPoId && Object.keys(this.poCatalog).length) {
-        this.selectedPoId = String(Object.keys(this.poCatalog)[0]);
+      const poKeys = Object.keys(this.poCatalog);
+      if (!this.selectedPoId && poKeys.length) {
+        this.selectedPoId = String(poKeys[0]);
       }
       this.loadPoItems(this.selectedPoId);
       this.addModal = true;
@@ -193,6 +211,7 @@
     },
 
     openDelete(item) {
+      if (!item || !item.can_delete) return;
       this.deleteUrl = item.delete_url;
       this.deleteName = item.nomor_penerimaan;
       this.deleteModal = true;
@@ -234,24 +253,29 @@
       <div class="flex items-center gap-2.5">
         <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">Penerimaan Barang (GRN)</h1>
         <span class="hidden rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/80 sm:inline-flex dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/30">
-          Inbound & QC
+          Inbound &amp; QC
         </span>
       </div>
       <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Catat kedatangan barang dari PO, verifikasi kualitas, dan simpan ke lokasi rak.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2.5">
-      <a href="{{ route('pesanan-pembelian.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
-        <svg class="size-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
-        Daftar PO
-      </a>
-      <button
-        type="button"
-        @click="openAddModal()"
-        class="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98]"
-      >
-        <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
-        Terima Barang
-      </button>
+      @if($canViewPo)
+        <a href="{{ route('pesanan-pembelian.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
+          <svg class="size-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
+          Daftar PO
+        </a>
+      @endif
+
+      @if($canCreateGrn)
+        <button
+          type="button"
+          @click="openAddModal()"
+          class="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98]"
+        >
+          <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+          Terima Barang
+        </button>
+      @endif
     </div>
   </div>
 
@@ -318,7 +342,7 @@
       <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">1</span>
       <div class="min-w-0">
         <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Input GRN</p>
-        <p class="truncate text-[10px] text-gray-400">Tarik PO & surat jalan</p>
+        <p class="truncate text-[10px] text-gray-400">Tarik PO &amp; surat jalan</p>
       </div>
     </div>
     <div class="flex items-center gap-2.5 rounded-xl bg-white/80 px-3 py-2 ring-1 ring-gray-200/60 dark:bg-gray-800/50 dark:ring-gray-700/60">
@@ -332,13 +356,13 @@
       <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">3</span>
       <div class="min-w-0">
         <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Simpan ke Rak</p>
-        <p class="truncate text-[10px] text-gray-400">Upsert batch & rak</p>
+        <p class="truncate text-[10px] text-gray-400">Upsert batch &amp; rak</p>
       </div>
     </div>
     <div class="flex items-center gap-2.5 rounded-xl bg-white/80 px-3 py-2 ring-1 ring-gray-200/60 dark:bg-gray-800/50 dark:ring-gray-700/60">
       <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">4</span>
       <div class="min-w-0">
-        <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Kartu Stok & PO</p>
+        <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Kartu Stok &amp; PO</p>
         <p class="truncate text-[10px] text-gray-400">Mutasi MASUK tercatat</p>
       </div>
     </div>
@@ -413,8 +437,13 @@
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>
             </button>
 
-            <template x-if="item.status === 'MENUNGGU_QC'">
-              <form :action="item.qc_url" method="POST" class="inline">
+            <template x-if="item.can_qc">
+              <form
+                :action="item.qc_url"
+                method="POST"
+                @submit="if (!confirm('Verifikasi QC untuk ' + item.nomor_penerimaan + '?')) $event.preventDefault()"
+                class="inline"
+              >
                 @csrf @method('PATCH')
                 <button type="submit" title="Verifikasi QC" class="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200/80 transition hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
                   <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
@@ -423,8 +452,13 @@
               </form>
             </template>
 
-            <template x-if="item.status === 'SIAP_SIMPAN_RAK'">
-              <form :action="item.simpan_rak_url" method="POST" class="inline">
+            <template x-if="item.can_simpan_rak">
+              <form
+                :action="item.simpan_rak_url"
+                method="POST"
+                @submit="if (!confirm('Simpan seluruh batch lolos dari ' + item.nomor_penerimaan + ' ke rak?')) $event.preventDefault()"
+                class="inline"
+              >
                 @csrf @method('PATCH')
                 <button type="submit" title="Simpan ke Rak" class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700">
                   <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5"/></svg>
@@ -433,7 +467,7 @@
               </form>
             </template>
 
-            <template x-if="item.status !== 'SELESAI'">
+            <template x-if="item.can_delete">
               <button type="button" @click="openDelete(item)" title="Hapus GRN" class="flex size-8 items-center justify-center rounded-lg border border-transparent text-gray-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:hover:border-rose-500/30 dark:hover:bg-rose-500/15">
                 <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>
               </button>
@@ -445,6 +479,7 @@
   </x-datatable>
 
   <!-- Modal Buat GRN -->
+  @if($canCreateGrn)
   <div
     x-show="addModal"
     x-transition.opacity.duration.200ms
@@ -476,7 +511,7 @@
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label class="mb-1.5 block text-xs font-semibold text-gray-700 dark:text-gray-300">No. Penerimaan <span class="text-rose-500">*</span></label>
-              <input type="text" name="nomor_penerimaan" value="{{ old('nomor_penerimaan', $suggestedNomor) }}" required class="h-11 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 font-mono text-sm font-semibold text-gray-900 outline-none focus:border-blue-500 focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white" />
+              <input type="text" name="nomor_penerimaan" value="{{ old('nomor_penerimaan', $suggestedNomor ?? '') }}" required class="h-11 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 font-mono text-sm font-semibold text-gray-900 outline-none focus:border-blue-500 focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white" />
             </div>
 
             <div data-picker="po" @wms-change="if ($event.target.closest('[data-picker=po]')) { selectedPoId = String($event.detail.value ?? ''); loadPoItems(selectedPoId); }">
@@ -517,6 +552,13 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
+                  <template x-if="formItems.length === 0">
+                    <tr>
+                      <td colspan="6" class="px-4 py-6 text-center text-xs text-gray-400">
+                        Tidak ada item sisa pada PO terpilih, atau belum ada PO aktif.
+                      </td>
+                    </tr>
+                  </template>
                   <template x-for="(row, index) in formItems" :key="row._uid">
                     <tr>
                       <td class="px-3 py-2.5">
@@ -550,10 +592,10 @@
                         />
                       </td>
                       <td class="px-3 py-2.5">
-                        <input type="number" :name="'items[' + index + '][jumlah_lolos]'" x-model="row.jumlah_lolos" min="0" :max="row.sisa" required class="h-9 w-full rounded-lg border border-gray-200 px-2 text-center text-xs font-semibold tabular-nums dark:border-gray-700 dark:bg-gray-800" />
+                        <input type="number" :name="'items[' + index + '][jumlah_lolos]'" x-model.number="row.jumlah_lolos" min="0" :max="row.sisa" required class="h-9 w-full rounded-lg border border-gray-200 px-2 text-center text-xs font-semibold tabular-nums dark:border-gray-700 dark:bg-gray-800" />
                       </td>
                       <td class="px-3 py-2.5">
-                        <input type="number" :name="'items[' + index + '][jumlah_ditolak]'" x-model="row.jumlah_ditolak" min="0" required class="h-9 w-full rounded-lg border border-gray-200 px-2 text-center text-xs font-semibold tabular-nums dark:border-gray-700 dark:bg-gray-800" />
+                        <input type="number" :name="'items[' + index + '][jumlah_ditolak]'" x-model.number="row.jumlah_ditolak" min="0" required class="h-9 w-full rounded-lg border border-gray-200 px-2 text-center text-xs font-semibold tabular-nums dark:border-gray-700 dark:bg-gray-800" />
                       </td>
                     </tr>
                   </template>
@@ -570,12 +612,13 @@
           </div>
           <div class="flex items-center justify-end gap-2.5">
             <button type="button" @click="closeAddModal()" class="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">Batal</button>
-            <button type="submit" :disabled="formItems.length === 0" class="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">Simpan GRN</button>
+            <button type="submit" :disabled="formItems.length === 0" class="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Simpan GRN</button>
           </div>
         </div>
       </form>
     </div>
   </div>
+  @endif
 
   <!-- Modal Detail -->
   <div x-show="detailModal" x-transition.opacity.duration.200ms style="display: none;" @mousedown.self="detailModal = false" class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-xs">

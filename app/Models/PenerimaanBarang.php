@@ -6,6 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class PenerimaanBarang extends Model
 {
+    public const STATUS_MENUNGGU_QC = 'MENUNGGU_QC';
+    public const STATUS_SIAP_SIMPAN_RAK = 'SIAP_SIMPAN_RAK';
+    public const STATUS_SELESAI = 'SELESAI';
+
     protected $table = 'penerimaan_barang';
 
     const CREATED_AT = 'dibuat_pada';

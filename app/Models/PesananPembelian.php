@@ -6,6 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class PesananPembelian extends Model
 {
+    public const STATUS_DRAFT = 'draft';
+    public const STATUS_DISETUJUI = 'disetujui';
+    public const STATUS_DITERIMA_SEBAGIAN = 'diterima_sebagian';
+    public const STATUS_SELESAI = 'selesai';
+    public const STATUS_DIBATALKAN = 'dibatalkan';
+
     protected $table = 'pesanan_pembelian';
 
     const CREATED_AT = 'dibuat_pada';
@@ -23,6 +29,21 @@ class PesananPembelian extends Model
     protected $casts = [
         'tanggal_pesan' => 'date',
     ];
+
+    public function isDraft(): bool
+    {
+        return $this->status === self::STATUS_DRAFT;
+    }
+
+    public function isDisetujui(): bool
+    {
+        return $this->status === self::STATUS_DISETUJUI;
+    }
+
+    public function isApprovedBy(int $userId): bool
+    {
+        return (int) $this->disetujui_oleh === $userId;
+    }
 
     public function pemasok()
     {

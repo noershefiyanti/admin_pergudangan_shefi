@@ -18,7 +18,9 @@ class RincianPesananPembelian extends Model
     ];
 
     protected $casts = [
-        'harga_satuan' => 'decimal:2',
+        'jumlah_dipesan'  => 'integer',
+        'jumlah_diterima' => 'integer',
+        'harga_satuan'    => 'decimal:2',
     ];
 
     public function pesananPembelian()

@@ -9,18 +9,20 @@ export function wmsTable({
   defaultDir = 'asc',
   perPage = 10,
 } = {}) {
+  const initialPerPage = Number(perPage) || 10;
+
   return {
     rows,
     searchKeys,
     filterKey,
-    sortBy: defaultSort,
+    sortByKey: defaultSort,
     sortCol: defaultSort,
-    sortDir: defaultDir,
+    sortDir: defaultDir === 'desc' ? 'desc' : 'asc',
     search: '',
     filterValue: '',
     filterVal: '',
     page: 1,
-    perPage: Number(perPage) || 10,
+    perPage: initialPerPage,
     perPageOpen: false,
     filterOpen: false,
 
@@ -36,17 +38,17 @@ export function wmsTable({
         list = list.filter((row) => String(row?.[this.filterKey] ?? '') === this.activeFilter);
       }
 
-      if (q && this.searchKeys.length) {
+      if (q && Array.isArray(this.searchKeys) && this.searchKeys.length) {
         list = list.filter((row) =>
           this.searchKeys.some((key) => String(row?.[key] ?? '').toLowerCase().includes(q))
         );
       }
 
-      if (this.sortBy) {
+      if (this.sortByKey) {
         const dir = this.sortDir === 'desc' ? -1 : 1;
         list.sort((a, b) => {
-          const av = a?.[this.sortBy] ?? '';
-          const bv = b?.[this.sortBy] ?? '';
+          const av = a?.[this.sortByKey] ?? '';
+          const bv = b?.[this.sortByKey] ?? '';
           if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
           return String(av).localeCompare(String(bv), 'id', { numeric: true }) * dir;
         });
@@ -56,15 +58,22 @@ export function wmsTable({
     },
 
     get totalPages() {
-      return Math.max(1, Math.ceil(this.filteredRows.length / this.perPage));
+      if (this.filteredRows.length === 0) return 0;
+      return Math.ceil(this.filteredRows.length / this.perPage);
     },
 
     get currentPage() {
+      if (this.totalPages === 0) return 1;
       return Math.min(Math.max(1, this.page), this.totalPages);
     },
 
+    set currentPage(value) {
+      const num = Number(value);
+      this.page = Number.isFinite(num) && num >= 1 ? Math.floor(num) : 1;
+    },
+
     get pages() {
-      return Array.from({ length: this.totalPages }, (_, i) => i + 1);
+      return Array.from({ length: Math.max(1, this.totalPages) }, (_, i) => i + 1);
     },
 
     get totalEntries() {
@@ -82,6 +91,7 @@ export function wmsTable({
     },
 
     get paginatedRows() {
+      if (this.filteredRows.length === 0) return [];
       const start = (this.currentPage - 1) * this.perPage;
       return this.filteredRows.slice(start, start + this.perPage);
     },
@@ -104,9 +114,19 @@ export function wmsTable({
       this.setFilter('');
     },
 
+    resetTable() {
+      this.search = '';
+      this.filterVal = '';
+      this.filterValue = '';
+      this.page = 1;
+      this.perPageOpen = false;
+      this.filterOpen = false;
+    },
+
     goToPage(p) {
+      const maxPage = Math.max(1, this.totalPages);
       const target = Number(p) || 1;
-      this.page = Math.min(Math.max(1, target), this.totalPages);
+      this.page = Math.min(Math.max(1, target), maxPage);
     },
 
     prevPage() {
@@ -117,15 +137,20 @@ export function wmsTable({
       this.goToPage(this.currentPage + 1);
     },
 
-    sort(key) {
-      if (this.sortBy === key) {
+    sortBy(key) {
+      if (!key) return;
+      if (this.sortByKey === key) {
         this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
       } else {
-        this.sortBy = key;
+        this.sortByKey = key;
         this.sortDir = 'asc';
       }
-      this.sortCol = this.sortBy;
+      this.sortCol = this.sortByKey;
       this.page = 1;
+    },
+
+    sort(key) {
+      this.sortBy(key);
     },
   };
 }
@@ -139,7 +164,7 @@ export function wmsSelect({
   onCloseOthers = null,
 } = {}) {
   return {
-    options,
+    options: Array.isArray(options) ? options : [],
     model: model !== null && model !== undefined ? String(model) : '',
     placeholder,
     searchPlaceholder,
@@ -150,6 +175,7 @@ export function wmsSelect({
     stylePos: '',
     _onCloseEvent: null,
     _onReposition: null,
+    _onPageHide: null,
 
     init() {
       this._onCloseEvent = (e) => {
@@ -160,10 +186,12 @@ export function wmsSelect({
       this._onReposition = () => {
         if (this.open) this.updatePosition();
       };
+      this._onPageHide = () => this.close();
 
       window.addEventListener('wms-close-pickers', this._onCloseEvent);
       window.addEventListener('resize', this._onReposition);
       window.addEventListener('scroll', this._onReposition, true);
+      window.addEventListener('pagehide', this._onPageHide);
     },
 
     destroy() {
@@ -172,6 +200,7 @@ export function wmsSelect({
         window.removeEventListener('resize', this._onReposition);
         window.removeEventListener('scroll', this._onReposition, true);
       }
+      if (this._onPageHide) window.removeEventListener('pagehide', this._onPageHide);
     },
 
     get selectedValue() {
@@ -179,18 +208,20 @@ export function wmsSelect({
     },
 
     get filteredOptions() {
-      const q = this.search.toLowerCase().trim();
-      if (!q) return this.options;
-      return this.options.filter((opt) => {
-        const label = String(opt.label ?? '').toLowerCase();
-        const sub = String(opt.sub ?? '').toLowerCase();
+      const list = Array.isArray(this.options) ? this.options : [];
+      const q = String(this.search ?? '').toLowerCase().trim();
+      if (!q) return list;
+      return list.filter((opt) => {
+        const label = String(opt?.label ?? '').toLowerCase();
+        const sub = String(opt?.sub ?? '').toLowerCase();
         return label.includes(q) || sub.includes(q);
       });
     },
 
     get selectedLabel() {
-      const found = this.options.find((opt) => String(opt.id) === this.selectedValue);
-      return found ? found.label : '';
+      const list = Array.isArray(this.options) ? this.options : [];
+      const found = list.find((opt) => String(opt?.id ?? '') === this.selectedValue);
+      return found ? String(found.label ?? '') : '';
     },
 
     updatePosition() {
@@ -211,12 +242,10 @@ export function wmsSelect({
       const spaceBelow = window.innerHeight - rect.bottom - gap - 12;
       const spaceAbove = rect.top - gap - 12;
 
-      let top;
-      if (spaceBelow >= Math.min(maxPanelHeight, 170) || spaceBelow >= spaceAbove) {
-        top = rect.bottom + gap;
-      } else {
-        top = Math.max(12, rect.top - maxPanelHeight - gap);
-      }
+      const top =
+        spaceBelow >= Math.min(maxPanelHeight, 170) || spaceBelow >= spaceAbove
+          ? rect.bottom + gap
+          : Math.max(12, rect.top - maxPanelHeight - gap);
 
       this.stylePos = `position: fixed; top: ${Math.round(top)}px; left: ${Math.round(left)}px; width: ${Math.round(width)}px; max-height: ${Math.round(maxPanelHeight)}px; z-index: 9999;`;
     },
@@ -243,7 +272,7 @@ export function wmsSelect({
     },
 
     selectOption(opt) {
-      const nextVal = String(opt.id);
+      const nextVal = String(opt?.id ?? '');
       this.model = nextVal;
       this.open = false;
       this.search = '';
@@ -280,6 +309,7 @@ export function wmsDatePicker({
     calYear: initial.getFullYear(),
     _onCloseEvent: null,
     _onReposition: null,
+    _onPageHide: null,
     monthNames: [
       'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
       'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
@@ -296,9 +326,12 @@ export function wmsDatePicker({
       this._onReposition = () => {
         if (this.open) this.updatePosition();
       };
+      this._onPageHide = () => this.close();
+
       window.addEventListener('wms-close-pickers', this._onCloseEvent);
       window.addEventListener('resize', this._onReposition);
       window.addEventListener('scroll', this._onReposition, true);
+      window.addEventListener('pagehide', this._onPageHide);
     },
 
     destroy() {
@@ -307,6 +340,7 @@ export function wmsDatePicker({
         window.removeEventListener('resize', this._onReposition);
         window.removeEventListener('scroll', this._onReposition, true);
       }
+      if (this._onPageHide) window.removeEventListener('pagehide', this._onPageHide);
     },
 
     get formattedDate() {
@@ -445,10 +479,10 @@ window.wmsTable = wmsTable;
 window.wmsSelect = wmsSelect;
 window.wmsDatePicker = wmsDatePicker;
 
-document.addEventListener('alpine:init', registerWmsComponents);
-registerWmsComponents();
+document.addEventListener('alpine:init', registerWmsComponents, { once: true });
 
 if (!window.__alpineStarted) {
   window.__alpineStarted = true;
+  registerWmsComponents();
   Alpine.start();
 }

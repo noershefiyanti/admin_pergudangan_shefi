@@ -6,6 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class Barang extends Model
 {
+    public const METODE_FIFO = 'FIFO';
+    public const METODE_FEFO = 'FEFO';
+
     protected $table = 'barang';
 
     const CREATED_AT = 'dibuat_pada';
@@ -23,6 +26,7 @@ class Barang extends Model
     ];
 
     protected $casts = [
+        'stok_minimum'      => 'integer',
         'punya_kedaluwarsa' => 'boolean',
     ];
 

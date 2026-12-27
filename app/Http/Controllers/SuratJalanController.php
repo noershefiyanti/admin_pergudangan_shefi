@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DaftarAmbilBarang;
+use App\Models\Pengguna;
 use App\Models\PesananPenjualan;
 use App\Models\SuratJalan;
 use Illuminate\Http\RedirectResponse;
@@ -12,8 +14,28 @@ use Illuminate\View\View;
 
 class SuratJalanController extends Controller
 {
-    public function index(): View
+    private function ensureAdminGudang(
+        Request $request,
+        string $message = 'Hanya admin gudang yang dapat mengelola surat jalan.'
+    ): void {
+        if (!$request->user()?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403, $message);
+        }
+    }
+
+    public function index(Request $request): View
     {
+        $user = $request->user();
+
+        if (!$user?->hasPeran(
+            Pengguna::PERAN_ADMIN_GUDANG,
+            Pengguna::PERAN_MANAJER,
+            Pengguna::PERAN_PEMERIKSA_KUALITAS,
+            Pengguna::PERAN_ADMIN_SISTEM
+        )) {
+            abort(403, 'Anda tidak memiliki akses ke surat jalan.');
+        }
+
         $suratJalan = SuratJalan::with([
             'pesananPenjualan.pelanggan',
             'pesananPenjualan.rincian.barang',
@@ -26,10 +48,13 @@ class SuratJalanController extends Controller
             ->get();
 
         $soSiapKirim = PesananPenjualan::with(['pelanggan', 'rincian.barang', 'daftarAmbilBarang'])
-            ->where('status', 'DIKEMAS')
+            ->where('status', PesananPenjualan::STATUS_DIKEMAS)
             ->whereDoesntHave('suratJalan')
             ->whereHas('daftarAmbilBarang')
-            ->whereDoesntHave('daftarAmbilBarang', fn($q) => $q->where('status', '!=', 'SELESAI'))
+            ->whereDoesntHave(
+                'daftarAmbilBarang',
+                fn ($q) => $q->where('status', '!=', DaftarAmbilBarang::STATUS_SELESAI)
+            )
             ->orderByDesc('id')
             ->get();
 
@@ -38,17 +63,22 @@ class SuratJalanController extends Controller
             ->orderByDesc('id')
             ->first();
         $nextSeq = $last ? ((int) substr($last->nomor_surat_jalan, -3)) + 1 : 1;
-        $suggestedNomorSj = $prefix . str_pad($nextSeq, 3, '0', STR_PAD_LEFT);
+        $suggestedNomorSj = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
+
+        $canManageSj = $user->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM);
 
         return view('surat_jalan.index', compact(
             'suratJalan',
             'soSiapKirim',
-            'suggestedNomorSj'
+            'suggestedNomorSj',
+            'canManageSj'
         ));
     }
 
     public function store(Request $request): RedirectResponse
     {
+        $this->ensureAdminGudang($request);
+
         $validated = $request->validate([
             'nomor_surat_jalan'    => ['required', 'string', 'max:50', 'unique:surat_jalan,nomor_surat_jalan'],
             'pesanan_penjualan_id' => ['required', 'integer', 'exists:pesanan_penjualan,id', 'unique:surat_jalan,pesanan_penjualan_id'],
@@ -65,18 +95,23 @@ class SuratJalanController extends Controller
             'nomor_kendaraan.required'      => 'Nomor kendaraan wajib diisi.',
         ]);
 
+        $userId = (int) ($request->user()?->id ?? Auth::id());
+
         try {
-            DB::transaction(function () use ($validated) {
+            DB::transaction(function () use ($validated, $userId) {
                 $so = PesananPenjualan::with('daftarAmbilBarang')
-                    ->where('id', $validated['pesanan_penjualan_id'])
+                    ->where('id', (int) $validated['pesanan_penjualan_id'])
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                if ($so->status !== 'DIKEMAS') {
+                if ($so->status !== PesananPenjualan::STATUS_DIKEMAS) {
                     abort(422, 'Hanya SO berstatus DIKEMAS yang dapat dibuatkan surat jalan.');
                 }
 
-                if ($so->daftarAmbilBarang->isEmpty() || $so->daftarAmbilBarang->contains(fn($d) => $d->status !== 'SELESAI')) {
+                if (
+                    $so->daftarAmbilBarang->isEmpty()
+                    || $so->daftarAmbilBarang->contains(fn ($d) => $d->status !== DaftarAmbilBarang::STATUS_SELESAI)
+                ) {
                     abort(422, 'Seluruh daftar ambil barang pada SO harus berstatus SELESAI.');
                 }
 
@@ -86,8 +121,8 @@ class SuratJalanController extends Controller
                     'tanggal_kirim'        => $validated['tanggal_kirim'],
                     'nama_pengemudi'       => $validated['nama_pengemudi'],
                     'nomor_kendaraan'      => strtoupper(trim($validated['nomor_kendaraan'])),
-                    'status'               => 'SIAP_KIRIM',
-                    'dikirim_oleh'         => Auth::id(),
+                    'status'               => SuratJalan::STATUS_SIAP_KIRIM,
+                    'dikirim_oleh'         => $userId,
                 ]);
             });
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
@@ -98,34 +133,53 @@ class SuratJalanController extends Controller
             ->with('success', 'Surat jalan berhasil dibuat dan siap dikirim.');
     }
 
-    public function tandaiTerkirim(SuratJalan $suratJalan): RedirectResponse
+    public function tandaiTerkirim(Request $request, SuratJalan $suratJalan): RedirectResponse
     {
-        if ($suratJalan->status === 'TERKIRIM') {
+        $this->ensureAdminGudang($request, 'Hanya admin gudang yang dapat menandai surat jalan TERKIRIM.');
+
+        if ($suratJalan->status === SuratJalan::STATUS_TERKIRIM) {
             return back()->with('error', 'Surat jalan ini sudah berstatus TERKIRIM.');
         }
 
-        DB::transaction(function () use ($suratJalan) {
+        $sudahTerkirim = false;
+        $userId = (int) ($request->user()?->id ?? Auth::id());
+
+        DB::transaction(function () use ($suratJalan, &$sudahTerkirim, $userId) {
             $sj = SuratJalan::with('pesananPenjualan')
                 ->where('id', $suratJalan->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($sj->status === SuratJalan::STATUS_TERKIRIM) {
+                $sudahTerkirim = true;
+                return;
+            }
+
             $sj->update([
-                'status'       => 'TERKIRIM',
-                'dikirim_oleh' => Auth::id(),
+                'status'       => SuratJalan::STATUS_TERKIRIM,
+                'dikirim_oleh' => $userId,
             ]);
 
-            if ($sj->pesananPenjualan && $sj->pesananPenjualan->status !== 'DIBATALKAN') {
-                $sj->pesananPenjualan->update(['status' => 'DIKIRIM']);
+            if (
+                $sj->pesananPenjualan
+                && $sj->pesananPenjualan->status !== PesananPenjualan::STATUS_DIBATALKAN
+            ) {
+                $sj->pesananPenjualan->update(['status' => PesananPenjualan::STATUS_DIKIRIM]);
             }
         });
+
+        if ($sudahTerkirim) {
+            return back()->with('error', 'Surat jalan ini sudah berstatus TERKIRIM.');
+        }
 
         return back()->with('success', "Surat jalan {$suratJalan->nomor_surat_jalan} ditandai TERKIRIM & status SO menjadi DIKIRIM.");
     }
 
-    public function destroy(SuratJalan $suratJalan): RedirectResponse
+    public function destroy(Request $request, SuratJalan $suratJalan): RedirectResponse
     {
-        if ($suratJalan->status === 'TERKIRIM') {
+        $this->ensureAdminGudang($request, 'Hanya admin gudang yang dapat menghapus surat jalan.');
+
+        if ($suratJalan->status === SuratJalan::STATUS_TERKIRIM) {
             return back()->with('error', 'Surat jalan yang sudah TERKIRIM tidak dapat dihapus.');
         }
 
@@ -135,8 +189,12 @@ class SuratJalanController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($sj->pesananPenjualan && $sj->pesananPenjualan->status === 'DIKIRIM') {
-                $sj->pesananPenjualan->update(['status' => 'DIKEMAS']);
+            if ($sj->status === SuratJalan::STATUS_TERKIRIM) {
+                abort(422, 'Surat jalan yang sudah TERKIRIM tidak dapat dihapus.');
+            }
+
+            if ($sj->pesananPenjualan && $sj->pesananPenjualan->status === PesananPenjualan::STATUS_DIKIRIM) {
+                $sj->pesananPenjualan->update(['status' => PesananPenjualan::STATUS_DIKEMAS]);
             }
 
             $sj->delete();

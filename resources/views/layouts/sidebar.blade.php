@@ -13,7 +13,9 @@
 ></div>
 
 @php
-  $peran = Auth::user()->peran ?? 'operator';
+  /** @var \App\Models\Pengguna|null $user */
+  $user = Auth::user();
+  $isAktif = (bool) ($user?->aktif ?? false);
   $kapasitas = max(0, min(100, (int) ($persenKapasitas ?? 0)));
 
   $barColor = match (true) {
@@ -26,9 +28,29 @@
   $keluarActive = request()->routeIs('pesanan-penjualan.*', 'daftar-ambil.*', 'surat-jalan.*');
   $stokActive   = request()->routeIs('kartu-stok.*', 'audit-fisik.*');
   $defaultSelected = $masukActive ? 'Masuk' : ($keluarActive ? 'Keluar' : '');
+
+  $canMasterData = $isAktif && (
+    $user->can('viewAny', \App\Models\Barang::class)
+    || $user->can('viewAny', \App\Models\Gudang::class)
+    || $user->can('viewAny', \App\Models\Pemasok::class)
+  );
+
+  $canBarangMasuk = $isAktif && (
+    $user->can('viewAny', \App\Models\PesananPembelian::class)
+    || $user->can('viewAny', \App\Models\PenerimaanBarang::class)
+    || $user->can('viewAny', \App\Models\LokasiRak::class)
+  );
+
+  $canBarangKeluar = $isAktif && (
+    $user->can('viewAny', \App\Models\PesananPenjualan::class)
+    || $user->can('viewAny', \App\Models\SuratJalan::class)
+    || $user->hasPeran(\App\Models\Pengguna::PERAN_OPERATOR, \App\Models\Pengguna::PERAN_PEMERIKSA_KUALITAS)
+  );
 @endphp
 
 <aside
+  x-data="{ isDesktop: window.innerWidth >= 1280 }"
+  @resize.window="isDesktop = window.innerWidth >= 1280"
   :class="sidebarToggle ? 'translate-x-0 xl:w-20 xl:px-3' : '-translate-x-full xl:w-72 xl:px-4'"
   class="fixed top-0 left-0 z-50 flex h-screen w-72 flex-col border-r border-gray-200/80 bg-white/95 px-4 transition-all duration-300 xl:static xl:translate-x-0 dark:border-gray-800 dark:bg-gray-900"
 >
@@ -79,25 +101,29 @@
       </div>
 
       <!-- Kelompok 2: Data Induk -->
-      @if(in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang']))
+      @if($canMasterData)
       <div>
         <h3 :class="sidebarToggle ? 'xl:hidden' : ''" class="mb-2 px-3 text-[11px] font-bold tracking-wider text-gray-400 uppercase">
           Data Induk
         </h3>
         <ul class="space-y-1">
+          @can('viewAny', \App\Models\Barang::class)
           <li>
             <a
               href="{{ route('barang.index') }}"
               title="Katalog Barang"
               :class="sidebarToggle ? 'xl:justify-center xl:px-0' : ''"
-              class="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all {{ request()->routeIs('barang.*') ? 'bg-blue-50/90 font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/20' : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800' }}"
+              class="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all {{ request()->routeIs('barang.*', 'kategori-barang.*') ? 'bg-blue-50/90 font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/20' : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800' }}"
             >
-              <svg class="size-5 shrink-0 {{ request()->routeIs('barang.*') ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <svg class="size-5 shrink-0 {{ request()->routeIs('barang.*', 'kategori-barang.*') ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
               </svg>
               <span :class="sidebarToggle ? 'xl:hidden' : ''" class="truncate">Katalog Barang</span>
             </a>
           </li>
+          @endcan
+
+          @can('viewAny', \App\Models\Gudang::class)
           <li>
             <a
               href="{{ route('gudang.index') }}"
@@ -111,6 +137,9 @@
               <span :class="sidebarToggle ? 'xl:hidden' : ''" class="truncate">Gudang &amp; Lokasi Rak</span>
             </a>
           </li>
+          @endcan
+
+          @can('viewAny', \App\Models\Pemasok::class)
           <li>
             <a
               href="{{ route('pemasok.index') }}"
@@ -124,6 +153,7 @@
               <span :class="sidebarToggle ? 'xl:hidden' : ''" class="truncate">Pemasok &amp; Pelanggan</span>
             </a>
           </li>
+          @endcan
         </ul>
       </div>
       @endif
@@ -135,12 +165,12 @@
         </h3>
         <ul class="space-y-1">
           <!-- Dropdown Barang Masuk -->
-          @if(in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang', 'pemeriksa_kualitas']))
+          @if($canBarangMasuk)
           <li>
             <button
               type="button"
               title="Barang Masuk"
-              @click="if (sidebarToggle && window.innerWidth >= 1280) { sidebarToggle = false; selected = 'Masuk'; } else { selected = (selected === 'Masuk' ? '' : 'Masuk'); }"
+              @click="if (sidebarToggle && isDesktop) { sidebarToggle = false; selected = 'Masuk'; } else { selected = (selected === 'Masuk' ? '' : 'Masuk'); }"
               :class="sidebarToggle ? 'xl:justify-center xl:px-0' : ''"
               class="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all {{ $masukActive ? 'bg-emerald-50/70 font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200/70 dark:bg-emerald-500/10 dark:text-emerald-300' : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800' }}"
             >
@@ -157,6 +187,7 @@
               </svg>
             </button>
             <ul x-show="selected === 'Masuk'" x-collapse :class="sidebarToggle ? 'xl:hidden' : ''" class="mt-1 ml-6 space-y-1 border-l border-gray-200 pl-3 dark:border-gray-700">
+              @can('viewAny', \App\Models\PesananPembelian::class)
               <li>
                 <a
                   href="{{ route('pesanan-pembelian.index') }}"
@@ -165,6 +196,9 @@
                   Pesanan Pembelian (PO)
                 </a>
               </li>
+              @endcan
+
+              @can('viewAny', \App\Models\PenerimaanBarang::class)
               <li>
                 <a
                   href="{{ route('penerimaan-barang.index') }}"
@@ -173,7 +207,9 @@
                   Barang Masuk (GRN)
                 </a>
               </li>
-              @if(\Illuminate\Support\Facades\Route::has('penempatan-rak.index'))
+              @endcan
+
+              @if(\Illuminate\Support\Facades\Route::has('penempatan-rak.index') && $user->can('viewAny', \App\Models\LokasiRak::class))
               <li>
                 <a
                   href="{{ route('penempatan-rak.index') }}"
@@ -188,12 +224,12 @@
           @endif
 
           <!-- Dropdown Barang Keluar -->
-          @if(in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang', 'operator']))
+          @if($canBarangKeluar)
           <li>
             <button
               type="button"
               title="Barang Keluar"
-              @click="if (sidebarToggle && window.innerWidth >= 1280) { sidebarToggle = false; selected = 'Keluar'; } else { selected = (selected === 'Keluar' ? '' : 'Keluar'); }"
+              @click="if (sidebarToggle && isDesktop) { sidebarToggle = false; selected = 'Keluar'; } else { selected = (selected === 'Keluar' ? '' : 'Keluar'); }"
               :class="sidebarToggle ? 'xl:justify-center xl:px-0' : ''"
               class="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all {{ $keluarActive ? 'bg-blue-50/70 font-semibold text-blue-800 ring-1 ring-inset ring-blue-200/70 dark:bg-blue-500/10 dark:text-blue-300' : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800' }}"
             >
@@ -210,7 +246,7 @@
               </svg>
             </button>
             <ul x-show="selected === 'Keluar'" x-collapse :class="sidebarToggle ? 'xl:hidden' : ''" class="mt-1 ml-6 space-y-1 border-l border-gray-200 pl-3 dark:border-gray-700">
-              @if(\Illuminate\Support\Facades\Route::has('pesanan-penjualan.index'))
+              @if(\Illuminate\Support\Facades\Route::has('pesanan-penjualan.index') && $user->can('viewAny', \App\Models\PesananPenjualan::class))
               <li>
                 <a
                   href="{{ route('pesanan-penjualan.index') }}"
@@ -220,6 +256,8 @@
                 </a>
               </li>
               @endif
+
+              @if(\Illuminate\Support\Facades\Route::has('daftar-ambil.index'))
               <li>
                 <a
                   href="{{ route('daftar-ambil.index') }}"
@@ -228,6 +266,9 @@
                   Daftar Ambil Barang
                 </a>
               </li>
+              @endif
+
+              @if(\Illuminate\Support\Facades\Route::has('surat-jalan.index') && $user->can('viewAny', \App\Models\SuratJalan::class))
               <li>
                 <a
                   href="{{ route('surat-jalan.index') }}"
@@ -236,11 +277,13 @@
                   Surat Jalan &amp; Pengiriman
                 </a>
               </li>
+              @endif
             </ul>
           </li>
           @endif
 
           <!-- Pengendalian Stok -->
+          @if($isAktif)
           <li>
             <a
               href="{{ route('kartu-stok.index') }}"
@@ -254,31 +297,34 @@
               <span :class="sidebarToggle ? 'xl:hidden' : ''" class="truncate">Kartu Stok &amp; Audit Fisik</span>
             </a>
           </li>
+          @endif
         </ul>
       </div>
 
       <!-- Kelompok 4: Pengaturan -->
-      @if($peran === 'admin_sistem')
-      <div>
-        <h3 :class="sidebarToggle ? 'xl:hidden' : ''" class="mb-2 px-3 text-[11px] font-bold tracking-wider text-gray-400 uppercase">
-          Sistem
-        </h3>
-        <ul class="space-y-1">
-          <li>
-            <a
-              href="{{ \Illuminate\Support\Facades\Route::has('pengguna.index') ? route('pengguna.index') : '#' }}"
-              title="Manajemen Pengguna"
-              :class="sidebarToggle ? 'xl:justify-center xl:px-0' : ''"
-              class="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all {{ request()->routeIs('pengguna.*') ? 'bg-blue-50/90 font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/20' : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800' }}"
-            >
-              <svg class="size-5 shrink-0 {{ request()->routeIs('pengguna.*') ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-              </svg>
-              <span :class="sidebarToggle ? 'xl:hidden' : ''" class="truncate">Manajemen Pengguna</span>
-            </a>
-          </li>
-        </ul>
-      </div>
+      @if($isAktif)
+        @can('viewAny', \App\Models\Pengguna::class)
+        <div>
+          <h3 :class="sidebarToggle ? 'xl:hidden' : ''" class="mb-2 px-3 text-[11px] font-bold tracking-wider text-gray-400 uppercase">
+            Sistem
+          </h3>
+          <ul class="space-y-1">
+            <li>
+              <a
+                href="{{ \Illuminate\Support\Facades\Route::has('pengguna.index') ? route('pengguna.index') : '#' }}"
+                title="Manajemen Pengguna"
+                :class="sidebarToggle ? 'xl:justify-center xl:px-0' : ''"
+                class="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all {{ request()->routeIs('pengguna.*') ? 'bg-blue-50/90 font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/20' : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800' }}"
+              >
+                <svg class="size-5 shrink-0 {{ request()->routeIs('pengguna.*') ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-200' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                </svg>
+                <span :class="sidebarToggle ? 'xl:hidden' : ''" class="truncate">Manajemen Pengguna</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+        @endcan
       @endif
 
     </nav>

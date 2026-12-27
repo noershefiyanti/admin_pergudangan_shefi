@@ -6,6 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class RincianPenerimaanBarang extends Model
 {
+    public const STATUS_BELUM_DISIMPAN = 'BELUM_DISIMPAN';
+    public const STATUS_SUDAH_DISIMPAN = 'SUDAH_DISIMPAN';
+
     protected $table = 'rincian_penerimaan_barang';
     public $timestamps = false;
 
@@ -22,6 +25,8 @@ class RincianPenerimaanBarang extends Model
 
     protected $casts = [
         'tanggal_kedaluwarsa' => 'date',
+        'jumlah_lolos'       => 'integer',
+        'jumlah_ditolak'     => 'integer',
     ];
 
     public function penerimaanBarang()

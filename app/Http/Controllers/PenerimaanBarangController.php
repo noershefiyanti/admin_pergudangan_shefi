@@ -5,19 +5,37 @@ namespace App\Http\Controllers;
 use App\Models\LokasiRak;
 use App\Models\MutasiStok;
 use App\Models\PenerimaanBarang;
+use App\Models\Pengguna;
 use App\Models\PesananPembelian;
+use App\Models\RincianPenerimaanBarang;
 use App\Models\StokPersediaan;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 class PenerimaanBarangController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request): View
     {
+        $user = $request->user();
+
+        if (!$user?->hasPeran(
+            Pengguna::PERAN_ADMIN_GUDANG,
+            Pengguna::PERAN_MANAJER,
+            Pengguna::PERAN_PEMERIKSA_KUALITAS,
+            Pengguna::PERAN_OPERATOR,
+            Pengguna::PERAN_ADMIN_SISTEM
+        )) {
+            abort(403, 'Anda tidak memiliki akses ke penerimaan barang.');
+        }
+
+        $isOperator = $user->hasPeran(Pengguna::PERAN_OPERATOR);
+
         $penerimaan = PenerimaanBarang::with([
             'pesananPembelian.pemasok',
             'penerima',
@@ -25,11 +43,18 @@ class PenerimaanBarangController extends Controller
             'rincian.barang',
             'rincian.lokasiRakTujuan',
         ])
+            ->when($isOperator, fn ($q) => $q->whereIn('status', [
+                PenerimaanBarang::STATUS_SIAP_SIMPAN_RAK,
+                PenerimaanBarang::STATUS_SELESAI,
+            ]))
             ->orderByDesc('dibuat_pada')
             ->get();
 
         $poAktif = PesananPembelian::with(['pemasok', 'rincian.barang'])
-            ->whereIn('status', ['disetujui', 'diterima_sebagian'])
+            ->whereIn('status', [
+                PesananPembelian::STATUS_DISETUJUI,
+                PesananPembelian::STATUS_DITERIMA_SEBAGIAN,
+            ])
             ->orderByDesc('id')
             ->get();
 
@@ -43,213 +68,272 @@ class PenerimaanBarangController extends Controller
             ->orderByDesc('id')
             ->first();
         $nextSeq = $last ? ((int) substr($last->nomor_penerimaan, -3)) + 1 : 1;
-        $suggestedNomor = $prefix . str_pad($nextSeq, 3, '0', STR_PAD_LEFT);
+        $suggestedNomor = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
+
+        $canCreateGrn = $user->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM);
+        $canVerifyQc  = $user->hasPeran(Pengguna::PERAN_PEMERIKSA_KUALITAS);
+        $canDeleteGrn = $user->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM);
 
         return view('penerimaan_barang.index', compact(
             'penerimaan',
             'poAktif',
             'rakList',
-            'suggestedNomor'
+            'suggestedNomor',
+            'canCreateGrn',
+            'canVerifyQc',
+            'canDeleteGrn'
         ));
     }
 
     /**
      * Show the form for creating a new resource.
      */
-    public function create()
+    public function create(Request $request): never
     {
-        //
+        if (!$request->user()?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403);
+        }
+        abort(404);
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
+        $user = $request->user();
+
+        if (!$user?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403, 'Hanya admin gudang yang dapat membuat dokumen GRN.');
+        }
+
         $validated = $request->validate([
-            'nomor_penerimaan'              => ['required', 'string', 'max:50', 'unique:penerimaan_barang,nomor_penerimaan'],
-            'pesanan_pembelian_id'        => ['required', 'exists:pesanan_pembelian,id'],
-            'tanggal_terima'                => ['required', 'date'],
-            'nomor_surat_jalan_pemasok'     => ['required', 'string', 'max:100'],
-            'items'                         => ['required', 'array', 'min:1'],
-            'items.*.barang_id'             => ['required', 'exists:barang,id'],
-            'items.*.lokasi_rak_tujuan_id'  => ['nullable', 'exists:lokasi_rak,id'],
-            'items.*.nomor_kelompok'        => ['required', 'string', 'max:50'],
-            'items.*.tanggal_kedaluwarsa'   => ['nullable', 'date'],
-            'items.*.jumlah_lolos'          => ['required', 'integer', 'min:0'],
-            'items.*.jumlah_ditolak'        => ['required', 'integer', 'min:0'],
+            'nomor_penerimaan'             => ['required', 'string', 'max:50', 'unique:penerimaan_barang,nomor_penerimaan'],
+            'pesanan_pembelian_id'       => ['required', 'integer', 'exists:pesanan_pembelian,id'],
+            'tanggal_terima'               => ['required', 'date'],
+            'nomor_surat_jalan_pemasok'    => ['required', 'string', 'max:100'],
+            'items'                        => ['required', 'array', 'min:1'],
+            'items.*.barang_id'            => ['required', 'integer', 'exists:barang,id'],
+            'items.*.lokasi_rak_tujuan_id' => ['nullable', 'integer', 'exists:lokasi_rak,id'],
+            'items.*.nomor_kelompok'       => ['required', 'string', 'max:50'],
+            'items.*.tanggal_kedaluwarsa'  => ['nullable', 'date'],
+            'items.*.jumlah_lolos'         => ['required', 'integer', 'min:0'],
+            'items.*.jumlah_ditolak'       => ['required', 'integer', 'min:0'],
         ], [
-            'nomor_penerimaan.required'             => 'Nomor penerimaan wajib diisi.',
-            'nomor_penerimaan.unique'               => 'Nomor penerimaan sudah digunakan.',
-            'pesanan_pembelian_id.required'         => 'PO wajib dipilih.',
-            'nomor_surat_jalan_pemasok.required'    => 'Nomor surat jalan pemasok wajib diisi.',
+            'nomor_penerimaan.required'          => 'Nomor penerimaan wajib diisi.',
+            'nomor_penerimaan.unique'            => 'Nomor penerimaan sudah digunakan.',
+            'pesanan_pembelian_id.required'      => 'PO wajib dipilih.',
+            'nomor_surat_jalan_pemasok.required' => 'Nomor surat jalan pemasok wajib diisi.',
         ]);
 
-        DB::transaction(function () use ($validated) {
-            $po = PesananPembelian::with('rincian')
-                ->where('id', $validated['pesanan_pembelian_id'])
-                ->lockForUpdate()
-                ->firstOrFail();
+        try {
+            DB::transaction(function () use ($validated, $user) {
+                $po = PesananPembelian::with('rincian')
+                    ->where('id', (int) $validated['pesanan_pembelian_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            if (!in_array($po->status, ['disetujui', 'diterima_sebagian'], true)) {
-                abort(422, 'PO belum berstatus disetujui atau diterima sebagian.');
-            }
-
-            $grn = PenerimaanBarang::create([
-                'nomor_penerimaan'          => $validated['nomor_penerimaan'],
-                'pesanan_pembelian_id'    => $po->id,
-                'tanggal_terima'            => $validated['tanggal_terima'],
-                'nomor_surat_jalan_pemasok' => $validated['nomor_surat_jalan_pemasok'],
-                'status'                    => 'MENUNGGU_QC',
-                'diterima_oleh'             => Auth::id(),
-                'diperiksa_oleh'            => null,
-            ]);
-
-            $rincianMap = $po->rincian->keyBy('barang_id');
-
-            foreach ($validated['items'] as $item) {
-                $lolos = (int) $item['jumlah_lolos'];
-                $ditolak = (int) $item['jumlah_ditolak'];
-
-                if ($lolos === 0 && $ditolak === 0) {
-                    continue;
+                if (!in_array($po->status, [
+                    PesananPembelian::STATUS_DISETUJUI,
+                    PesananPembelian::STATUS_DITERIMA_SEBAGIAN,
+                ], true)) {
+                    abort(422, 'PO belum berstatus disetujui atau diterima sebagian.');
                 }
 
-                $rpo = $rincianMap->get((int) $item['barang_id']);
-                if ($rpo) {
-                    $sisaPo = max(0, (int) $rpo->jumlah_dipesan - (int) $rpo->jumlah_diterima);
-                    if ($lolos > $sisaPo) {
-                        abort(422, 'Jumlah lolos melebihi sisa pesanan PO.');
-                    }
-                }
-
-                $grn->rincian()->create([
-                    'barang_id'              => $item['barang_id'],
-                    'lokasi_rak_tujuan_id'   => $item['lokasi_rak_tujuan_id'] ?? null,
-                    'nomor_kelompok'         => $item['nomor_kelompok'],
-                    'tanggal_kedaluwarsa'    => $item['tanggal_kedaluwarsa'] ?? null,
-                    'jumlah_lolos'           => $lolos,
-                    'jumlah_ditolak'         => $ditolak,
-                    'status_penempatan'      => 'BELUM_DISIMPAN',
+                $grn = PenerimaanBarang::create([
+                    'nomor_penerimaan'          => $validated['nomor_penerimaan'],
+                    'pesanan_pembelian_id'    => $po->id,
+                    'tanggal_terima'            => $validated['tanggal_terima'],
+                    'nomor_surat_jalan_pemasok' => $validated['nomor_surat_jalan_pemasok'],
+                    'status'                    => PenerimaanBarang::STATUS_MENUNGGU_QC,
+                    'diterima_oleh'             => (int) $user->id ?: Auth::id(),
+                    'diperiksa_oleh'            => null,
                 ]);
-            }
-        });
+
+                $rincianMap = $po->rincian->keyBy('barang_id');
+
+                foreach ($validated['items'] as $item) {
+                    $lolos = (int) $item['jumlah_lolos'];
+                    $ditolak = (int) $item['jumlah_ditolak'];
+
+                    if ($lolos === 0 && $ditolak === 0) {
+                        continue;
+                    }
+
+                    $rpo = $rincianMap->get((int) $item['barang_id']);
+                    if ($rpo) {
+                        $sisaPo = max(0, (int) $rpo->jumlah_dipesan - (int) $rpo->jumlah_diterima);
+                        if ($lolos > $sisaPo) {
+                            abort(422, 'Jumlah lolos melebihi sisa pesanan PO.');
+                        }
+                    }
+
+                    $grn->rincian()->create([
+                        'barang_id'            => (int) $item['barang_id'],
+                        'lokasi_rak_tujuan_id' => $item['lokasi_rak_tujuan_id'] ?? null,
+                        'nomor_kelompok'       => $item['nomor_kelompok'],
+                        'tanggal_kedaluwarsa'  => $item['tanggal_kedaluwarsa'] ?? null,
+                        'jumlah_lolos'         => $lolos,
+                        'jumlah_ditolak'       => $ditolak,
+                        'status_penempatan'    => RincianPenerimaanBarang::STATUS_BELUM_DISIMPAN,
+                    ]);
+                }
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->route('penerimaan-barang.index')
             ->with('success', 'Dokumen penerimaan barang (GRN) berhasil dibuat dan menunggu QC.');
     }
 
-    public function verifikasiQc(PenerimaanBarang $penerimaanBarang)
+    public function verifikasiQc(Request $request, PenerimaanBarang $penerimaanBarang): RedirectResponse
     {
-        if ($penerimaanBarang->status !== 'MENUNGGU_QC') {
+        $user = $request->user();
+
+        if (!$user?->hasPeran(Pengguna::PERAN_PEMERIKSA_KUALITAS)) {
+            abort(403, 'Hanya pemeriksa kualitas (QC) yang dapat memverifikasi GRN.');
+        }
+
+        // Segregation of Duties: pemeriksa QC tidak boleh sama dengan penerima GRN
+        if ((int) $penerimaanBarang->diterima_oleh === (int) $user->id) {
+            abort(403, 'Pelanggaran Segregation of Duties: pemeriksa QC tidak boleh sama dengan penerima GRN.');
+        }
+
+        if ($penerimaanBarang->status !== PenerimaanBarang::STATUS_MENUNGGU_QC) {
             return back()->with('error', 'Hanya GRN berstatus MENUNGGU_QC yang dapat diverifikasi.');
         }
 
         $penerimaanBarang->update([
-            'status'         => 'SIAP_SIMPAN_RAK',
-            'diperiksa_oleh' => Auth::id(),
+            'status'         => PenerimaanBarang::STATUS_SIAP_SIMPAN_RAK,
+            'diperiksa_oleh' => (int) $user->id ?: Auth::id(),
         ]);
 
         return redirect()->route('penerimaan-barang.index')
             ->with('success', "QC {$penerimaanBarang->nomor_penerimaan} selesai. Siap disimpan ke rak.");
     }
 
-    public function simpanKeRak(PenerimaanBarang $penerimaanBarang)
+    public function simpanKeRak(Request $request, PenerimaanBarang $penerimaanBarang): RedirectResponse
     {
-        if ($penerimaanBarang->status !== 'SIAP_SIMPAN_RAK') {
+        $user = $request->user();
+
+        if (!$user?->hasPeran(Pengguna::PERAN_OPERATOR)) {
+            abort(403, 'Hanya operator yang dapat menyimpan barang GRN ke rak.');
+        }
+
+        if ($penerimaanBarang->status !== PenerimaanBarang::STATUS_SIAP_SIMPAN_RAK) {
             return back()->with('error', 'GRN harus berstatus SIAP_SIMPAN_RAK sebelum disimpan.');
         }
 
-        DB::transaction(function () use ($penerimaanBarang) {
-            $grn = PenerimaanBarang::with(['rincian', 'pesananPembelian.rincian'])
-                ->where('id', $penerimaanBarang->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        try {
+            DB::transaction(function () use ($penerimaanBarang, $user) {
+                $grn = PenerimaanBarang::with(['rincian', 'pesananPembelian.rincian'])
+                    ->where('id', $penerimaanBarang->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $rpoMap = $grn->pesananPembelian->rincian->keyBy('barang_id');
-
-            foreach ($grn->rincian as $rincian) {
-                if ($rincian->status_penempatan === 'SUDAH_DISIMPAN') {
-                    continue;
+                if ($grn->status === PenerimaanBarang::STATUS_SELESAI) {
+                    return;
                 }
 
-                $qtyLolos = (int) $rincian->jumlah_lolos;
-                if ($qtyLolos > 0) {
-                    if (!$rincian->lokasi_rak_tujuan_id) {
-                        abort(422, 'Lokasi rak tujuan wajib dipilih sebelum simpan ke rak.');
+                $rpoMap = $grn->pesananPembelian->rincian->keyBy('barang_id');
+                $waktuTransaksi = now();
+
+                foreach ($grn->rincian as $rincian) {
+                    if ($rincian->status_penempatan === RincianPenerimaanBarang::STATUS_SUDAH_DISIMPAN) {
+                        continue;
                     }
 
-                    $rak = LokasiRak::where('id', $rincian->lokasi_rak_tujuan_id)
-                        ->lockForUpdate()
-                        ->firstOrFail();
+                    $qtyLolos = (int) $rincian->jumlah_lolos;
+                    if ($qtyLolos > 0) {
+                        if (!$rincian->lokasi_rak_tujuan_id) {
+                            abort(422, 'Lokasi rak tujuan wajib dipilih sebelum simpan ke rak.');
+                        }
 
-                    if ($rak->status_terkunci) {
-                        abort(422, "Rak {$rak->kode_rak} sedang dikunci untuk audit fisik.");
-                    }
+                        $rak = LokasiRak::where('id', $rincian->lokasi_rak_tujuan_id)
+                            ->lockForUpdate()
+                            ->firstOrFail();
 
-                    $stok = StokPersediaan::where('barang_id', $rincian->barang_id)
-                        ->where('lokasi_rak_id', $rak->id)
-                        ->where('nomor_kelompok', $rincian->nomor_kelompok)
-                        ->lockForUpdate()
-                        ->first();
+                        if ($rak->status_terkunci) {
+                            abort(422, "Rak {$rak->kode_rak} sedang dikunci untuk audit fisik.");
+                        }
 
-                    $stokSebelum = $stok ? (int) $stok->jumlah_fisik : 0;
-                    $stokSesudah = $stokSebelum + $qtyLolos;
+                        $terpakaiRak = (int) StokPersediaan::where('lokasi_rak_id', $rak->id)
+                            ->lockForUpdate()
+                            ->sum('jumlah_fisik');
 
-                    if ($stok) {
-                        $stok->update([
-                            'jumlah_fisik'        => $stokSesudah,
-                            'tanggal_kedaluwarsa' => $rincian->tanggal_kedaluwarsa ?? $stok->tanggal_kedaluwarsa,
+                        if (($terpakaiRak + $qtyLolos) > (int) $rak->kapasitas) {
+                            abort(422, "Kapasitas rak {$rak->kode_rak} tidak mencukupi.");
+                        }
+
+                        $stok = StokPersediaan::where('barang_id', $rincian->barang_id)
+                            ->where('lokasi_rak_id', $rak->id)
+                            ->where('nomor_kelompok', $rincian->nomor_kelompok)
+                            ->lockForUpdate()
+                            ->first();
+
+                        $stokSebelum = $stok ? (int) $stok->jumlah_fisik : 0;
+                        $stokSesudah = $stokSebelum + $qtyLolos;
+
+                        if ($stok) {
+                            $stok->update([
+                                'jumlah_fisik'        => $stokSesudah,
+                                'tanggal_kedaluwarsa' => $rincian->tanggal_kedaluwarsa ?? $stok->tanggal_kedaluwarsa,
+                            ]);
+                        } else {
+                            StokPersediaan::create([
+                                'barang_id'           => $rincian->barang_id,
+                                'lokasi_rak_id'       => $rak->id,
+                                'nomor_kelompok'      => $rincian->nomor_kelompok,
+                                'tanggal_kedaluwarsa' => $rincian->tanggal_kedaluwarsa,
+                                'jumlah_fisik'        => $stokSesudah,
+                                'jumlah_dipesan'      => 0,
+                            ]);
+                        }
+
+                        MutasiStok::create([
+                            'barang_id'       => $rincian->barang_id,
+                            'lokasi_rak_id'   => $rak->id,
+                            'nomor_kelompok'  => $rincian->nomor_kelompok,
+                            'jenis_dokumen'   => MutasiStok::DOKUMEN_PENERIMAAN,
+                            'dokumen_id'      => $grn->id,
+                            'jenis_mutasi'    => MutasiStok::MUTASI_MASUK,
+                            'jumlah'          => $qtyLolos,
+                            'stok_sebelum'    => $stokSebelum,
+                            'stok_sesudah'    => $stokSesudah,
+                            'pengguna_id'     => (int) $user->id ?: Auth::id(),
+                            'waktu_transaksi' => $waktuTransaksi,
                         ]);
-                    } else {
-                        StokPersediaan::create([
-                            'barang_id'           => $rincian->barang_id,
-                            'lokasi_rak_id'       => $rak->id,
-                            'nomor_kelompok'      => $rincian->nomor_kelompok,
-                            'tanggal_kedaluwarsa' => $rincian->tanggal_kedaluwarsa,
-                            'jumlah_fisik'        => $stokSesudah,
-                            'jumlah_dipesan'      => 0,
-                        ]);
+
+                        $rpo = $rpoMap->get((int) $rincian->barang_id);
+                        if ($rpo) {
+                            $rpo->increment('jumlah_diterima', $qtyLolos);
+                        }
                     }
 
-                    MutasiStok::create([
-                        'barang_id'       => $rincian->barang_id,
-                        'lokasi_rak_id'   => $rak->id,
-                        'nomor_kelompok'  => $rincian->nomor_kelompok,
-                        'jenis_dokumen'   => 'PENERIMAAN',
-                        'dokumen_id'      => $grn->id,
-                        'jenis_mutasi'    => 'MASUK',
-                        'jumlah'          => $qtyLolos,
-                        'stok_sebelum'    => $stokSebelum,
-                        'stok_sesudah'    => $stokSesudah,
-                        'pengguna_id'     => Auth::id(),
-                        'waktu_transaksi' => now(),
-                    ]);
-
-                    $rpo = $rpoMap->get((int) $rincian->barang_id);
-                    if ($rpo) {
-                        $rpo->increment('jumlah_diterima', $qtyLolos);
-                    }
+                    $rincian->update(['status_penempatan' => RincianPenerimaanBarang::STATUS_SUDAH_DISIMPAN]);
                 }
 
-                $rincian->update(['status_penempatan' => 'SUDAH_DISIMPAN']);
-            }
+                $grn->update(['status' => PenerimaanBarang::STATUS_SELESAI]);
 
-            $grn->update(['status' => 'SELESAI']);
+                $po = PesananPembelian::with('rincian')
+                    ->where('id', $grn->pesanan_pembelian_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $po = PesananPembelian::with('rincian')
-                ->where('id', $grn->pesanan_pembelian_id)
-                ->lockForUpdate()
-                ->firstOrFail();
+                $semuaSelesai = $po->rincian->every(
+                    fn ($r) => (int) $r->jumlah_diterima >= (int) $r->jumlah_dipesan
+                );
 
-            $semuaSelesai = $po->rincian->every(
-                fn($r) => (int) $r->jumlah_diterima >= (int) $r->jumlah_dipesan
-            );
- 
-            $po->update([
-                'status' => $semuaSelesai ? 'selesai' : 'diterima_sebagian',
-            ]);
-        });
+                $po->update([
+                    'status' => $semuaSelesai
+                        ? PesananPembelian::STATUS_SELESAI
+                        : PesananPembelian::STATUS_DITERIMA_SEBAGIAN,
+                ]);
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->route('penerimaan-barang.index')
             ->with('success', "Barang dari {$penerimaanBarang->nomor_penerimaan} berhasil disimpan ke rak & kartu stok diperbarui.");
@@ -258,34 +342,44 @@ class PenerimaanBarangController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(string $id)
+    public function show(string $id): never
     {
-        //
+        abort(404);
     }
 
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(string $id)
+    public function edit(Request $request, string $id): never
     {
-        //
+        if (!$request->user()?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403);
+        }
+        abort(404);
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id)
+    public function update(Request $request, string $id): never
     {
-        //
+        if (!$request->user()?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403);
+        }
+        abort(404);
     }
 
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(PenerimaanBarang $penerimaanBarang)
+    public function destroy(Request $request, PenerimaanBarang $penerimaanBarang): RedirectResponse
     {
-        if ($penerimaanBarang->status === 'SELESAI') {
-            return back()->with('error', 'GRN yang sudah selesai tidak dapat dihapus.');
+        if (!$request->user()?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403, 'Hanya admin gudang yang dapat menghapus GRN.');
+        }
+
+        if ($penerimaanBarang->status !== PenerimaanBarang::STATUS_MENUNGGU_QC) {
+            return back()->with('error', 'Hanya GRN berstatus MENUNGGU_QC yang dapat dihapus.');
         }
 
         DB::transaction(function () use ($penerimaanBarang) {

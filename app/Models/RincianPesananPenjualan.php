@@ -16,6 +16,11 @@ class RincianPesananPenjualan extends Model
         'jumlah_diambil',
     ];
 
+    protected $casts = [
+        'jumlah_dipesan' => 'integer',
+        'jumlah_diambil' => 'integer',
+    ];
+
     public function pesananPenjualan()
     {
         return $this->belongsTo(PesananPenjualan::class, 'pesanan_penjualan_id');

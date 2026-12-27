@@ -4,6 +4,10 @@
 
 @section('content')
 @php
+  /** @var \App\Models\Pengguna|null $user */
+  $user = Auth::user();
+  $canViewGrn = $user?->can('viewAny', \App\Models\PenerimaanBarang::class) ?? false;
+
   $statusOptions = [
     ['id' => 'BELUM_DISIMPAN', 'nama' => 'Menunggu Rak'],
     ['id' => 'SUDAH_DISIMPAN', 'nama' => 'Tersimpan'],
@@ -11,10 +15,11 @@
 
   $itemsCollection = collect($penempatan ?? []);
 
-  $putawayArray = $itemsCollection->map(function ($row) {
+  $putawayArray = $itemsCollection->map(function ($row) use ($user) {
     $status = strtoupper((string) ($row->status_penempatan ?? 'BELUM_DISIMPAN'));
     $qtyLolos = (int) ($row->jumlah_lolos ?? 0);
     $rakId = (string) ($row->lokasi_rak_tujuan_id ?? '');
+    $isPending = $status !== 'SUDAH_DISIMPAN';
 
     return [
       'id' => $row->id,
@@ -35,6 +40,8 @@
       'nama_gudang' => $row->lokasiRakTujuan->gudang->nama_gudang ?? 'Gudang Utama',
       'zona' => $row->lokasiRakTujuan->zona ?? '-',
       'status' => $status,
+      'can_update_rak' => $isPending && ($user?->can('updateRak', $row) ?? ($user?->can('update', $row) ?? false)),
+      'can_simpan' => $isPending && ($user?->can('simpan', $row) ?? ($user?->can('update', $row) ?? false)),
       'simpan_url' => route('penempatan-rak.simpan', $row->id),
       'update_rak_url' => route('penempatan-rak.update-rak', $row->id),
     ];
@@ -88,9 +95,12 @@
     },
 
     openEditRak(item) {
+      if (!item || !item.can_update_rak) return;
       window.dispatchEvent(new CustomEvent('wms-close-pickers'));
       this.editItem = item;
-      this.editRakId = String(item.lokasi_rak_id || (this.rakOptions[0]?.id ?? ''));
+      const validIds = this.rakOptions.map(o => String(o.id));
+      const currentId = String(item.lokasi_rak_id || '');
+      this.editRakId = validIds.includes(currentId) ? currentId : (validIds[0] ?? '');
       this.editRakModal = true;
     },
 
@@ -117,6 +127,13 @@
     style="display: none;"
     class="fixed top-5 right-5 z-[60] flex max-w-sm items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-xl backdrop-blur-md {{ session('success') ? 'border-emerald-200/80 bg-white/95 text-emerald-700 dark:border-emerald-500/30 dark:bg-gray-900/95 dark:text-emerald-400' : 'border-rose-200/80 bg-white/95 text-rose-700 dark:border-rose-500/30 dark:bg-gray-900/95 dark:text-rose-400' }}"
   >
+    <div class="flex size-8 shrink-0 items-center justify-center rounded-xl {{ session('success') ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15' : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15' }}">
+      @if(session('success'))
+        <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
+      @else
+        <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"/></svg>
+      @endif
+    </div>
     <span class="flex-1">{{ session('success') ?? session('error') }}</span>
     <button type="button" @click="toastShow = false" class="rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">✕</button>
   </div>
@@ -134,9 +151,11 @@
       <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Atur rak tujuan batch lolos QC dan konfirmasi penyimpanan stok ke gudang.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2.5">
-      <a href="{{ route('penerimaan-barang.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
-        Daftar GRN
-      </a>
+      @if($canViewGrn)
+        <a href="{{ route('penerimaan-barang.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-xs transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
+          Daftar GRN
+        </a>
+      @endif
     </div>
   </div>
 
@@ -187,7 +206,7 @@
 
     <div class="flex items-center gap-4 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900">
       <div class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-200/60 dark:bg-blue-500/15 dark:text-blue-400">
-        <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z"/></svg>
+        <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 0 0 1 13.5 18v-2.25Z"/></svg>
       </div>
       <div>
         <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Rak Tersedia</p>
@@ -202,7 +221,7 @@
     <div class="flex items-center gap-2.5 rounded-xl bg-white/80 px-3 py-2 ring-1 ring-gray-200/60 dark:bg-gray-800/50 dark:ring-gray-700/60">
       <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">1</span>
       <div class="min-w-0">
-        <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Cek & Ubah Rak</p>
+        <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Cek &amp; Ubah Rak</p>
         <p class="truncate text-[10px] text-gray-400">Pastikan rak tidak terkunci</p>
       </div>
     </div>
@@ -216,8 +235,8 @@
     <div class="flex items-center gap-2.5 rounded-xl bg-white/80 px-3 py-2 ring-1 ring-gray-200/60 dark:bg-gray-800/50 dark:ring-gray-700/60">
       <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[11px] font-bold text-white">3</span>
       <div class="min-w-0">
-        <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Mutasi & Status GRN</p>
-        <p class="truncate text-[10px] text-gray-400">Catat MASUK & sinkron PO</p>
+        <p class="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">Mutasi &amp; Status GRN</p>
+        <p class="truncate text-[10px] text-gray-400">Catat MASUK &amp; sinkron PO</p>
       </div>
     </div>
   </div>
@@ -270,17 +289,26 @@
               <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>
             </button>
 
-            <template x-if="item.status !== 'SUDAH_DISIMPAN'">
+            <template x-if="item.status !== 'SUDAH_DISIMPAN' && (item.can_update_rak || item.can_simpan)">
               <div class="inline-flex items-center gap-1.5">
-                <button type="button" @click="openEditRak(item)" class="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
-                  Ubah Rak
-                </button>
-                <form :action="item.simpan_url" method="POST" class="inline">
-                  @csrf @method('PATCH')
-                  <button type="submit" class="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700">
-                    Simpan
+                <template x-if="item.can_update_rak">
+                  <button type="button" @click="openEditRak(item)" class="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                    Ubah Rak
                   </button>
-                </form>
+                </template>
+                <template x-if="item.can_simpan">
+                  <form
+                    :action="item.simpan_url"
+                    method="POST"
+                    @submit="if (!confirm('Simpan batch ' + item.nomor_kelompok + ' ke rak ' + item.kode_rak + '?')) $event.preventDefault()"
+                    class="inline"
+                  >
+                    @csrf @method('PATCH')
+                    <button type="submit" class="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700">
+                      Simpan
+                    </button>
+                  </form>
+                </template>
               </div>
             </template>
           </div>
@@ -300,7 +328,7 @@
         <button type="button" @click="closeEditRak()" class="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800">✕</button>
       </div>
 
-      <form :action="editItem?.update_rak_url || '#'" method="POST" class="space-y-4">
+      <form :action="editItem?.update_rak_url || '#'" method="POST" @submit="if (!editRakId) { $event.preventDefault(); }" class="space-y-4">
         @csrf @method('PATCH')
         <div data-picker="edit-rak" @wms-change="if ($event.target.closest('[data-picker=edit-rak]')) editRakId = String($event.detail.value ?? '')">
           <label class="mb-1.5 block text-xs font-semibold text-gray-700 dark:text-gray-300">Lokasi Rak Tujuan <span class="text-rose-500">*</span></label>
@@ -316,7 +344,7 @@
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" @click="closeEditRak()" class="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium">Batal</button>
-          <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Simpan Rak</button>
+          <button type="submit" :disabled="!editRakId" class="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Simpan Rak</button>
         </div>
       </form>
     </div>
@@ -342,7 +370,7 @@
           <dd class="mt-0.5 font-semibold text-gray-900 dark:text-white" x-text="detailData?.tanggal_kedaluwarsa"></dd>
         </div>
         <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-800/60">
-          <dt class="text-gray-400">Rak & Zona</dt>
+          <dt class="text-gray-400">Rak &amp; Zona</dt>
           <dd class="mt-0.5 font-mono font-semibold text-indigo-600 dark:text-indigo-400" x-text="(detailData?.kode_rak || '-') + ' (' + (detailData?.zona || '-') + ')'"></dd>
         </div>
         <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-800/60">

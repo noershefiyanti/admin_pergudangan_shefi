@@ -1,15 +1,16 @@
 @php
+  /** @var \App\Models\Pengguna|null $user */
   $user = Auth::user();
   $peranLabels = [
-    'admin_sistem' => 'Admin Sistem',
-    'manajer' => 'Manajer',
-    'admin_gudang' => 'Admin Gudang',
-    'pemeriksa_kualitas' => 'Pemeriksa Kualitas',
-    'operator' => 'Operator',
+    \App\Models\Pengguna::PERAN_ADMIN_SISTEM     => 'Admin Sistem',
+    \App\Models\Pengguna::PERAN_MANAJER          => 'Manajer',
+    \App\Models\Pengguna::PERAN_ADMIN_GUDANG     => 'Admin Gudang',
+    \App\Models\Pengguna::PERAN_PEMERIKSA_KUALITAS => 'Pemeriksa Kualitas',
+    \App\Models\Pengguna::PERAN_OPERATOR         => 'Operator',
   ];
-  $peranRaw = strtolower((string) ($user->peran ?? 'admin_gudang'));
+  $peranRaw = strtolower((string) ($user?->peran ?? \App\Models\Pengguna::PERAN_ADMIN_GUDANG));
   $peranLabel = $peranLabels[$peranRaw] ?? str_replace('_', ' ', $peranRaw);
-  $inisial = strtoupper(mb_substr($user->nama_lengkap ?? 'AG', 0, 2));
+  $inisial = strtoupper(mb_substr($user?->nama_lengkap ?? 'AG', 0, 2));
   $terdaftar = !empty($user?->dibuat_pada)
     ? \Illuminate\Support\Carbon::parse($user->dibuat_pada)->format('d M Y')
     : '-';
@@ -18,7 +19,8 @@
 @endphp
 
 <header
-  x-data="{ isApplicationMenuOpen: false, profileModal: false, showPass: false }"
+  x-data="{ isApplicationMenuOpen: false, profileModal: false, showPass: false, isDesktop: window.innerWidth >= 1280 }"
+  @resize.window="isDesktop = window.innerWidth >= 1280"
   @keydown.window="(e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $refs.searchInput?.focus(); }
     if (e.key === 'Escape') { profileModal = false; showPass = false; }
@@ -35,10 +37,10 @@
         aria-label="Buka/Tutup Menu Samping"
         class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-gray-50/70 text-gray-600 transition hover:border-gray-300 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
       >
-        <svg x-show="sidebarToggle && window.innerWidth < 1280" class="size-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <svg x-show="sidebarToggle && !isDesktop" style="display: none;" class="size-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M18 6L6 18M6 6l12 12" />
         </svg>
-        <svg x-show="!sidebarToggle || window.innerWidth >= 1280" width="16" height="12" viewBox="0 0 16 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <svg x-show="!sidebarToggle || isDesktop" width="16" height="12" viewBox="0 0 16 12" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path fill-rule="evenodd" clip-rule="evenodd" d="M0.583252 1C0.583252 0.585788 0.919038 0.25 1.33325 0.25H14.6666C15.0808 0.25 15.4166 0.585786 15.4166 1C15.4166 1.41421 15.0808 1.75 14.6666 1.75L1.33325 1.75C0.919038 1.75 0.583252 1.41422 0.583252 1ZM0.583252 11C0.583252 10.5858 0.919038 10.25 1.33325 10.25L14.6666 10.25C15.0808 10.25 15.4166 10.5858 15.4166 11C15.4166 11.4142 15.0808 11.75 14.6666 11.75L1.33325 11.75C0.919038 11.75 0.583252 11.4142 0.583252 11ZM1.33325 5.25C0.919038 5.25 0.583252 5.58579 0.583252 6C0.583252 6.41421 0.919038 6.75 1.33325 6.75L7.99992 6.75C8.41413 6.75 8.74992 6.41421 8.74992 6C8.74992 5.58579 8.41413 5.25 7.99992 5.25L1.33325 5.25Z" fill="currentColor" />
         </svg>
       </button>
@@ -157,7 +159,7 @@
               {{ $inisial }}
             </span>
             <div class="hidden text-left sm:block">
-              <span class="block text-xs font-semibold leading-tight text-gray-900 dark:text-white">{{ $user->nama_lengkap ?? 'Admin Gudang' }}</span>
+              <span class="block text-xs font-semibold leading-tight text-gray-900 dark:text-white">{{ $user?->nama_lengkap ?? 'Admin Gudang' }}</span>
               <span class="block text-[11px] leading-tight text-gray-500 dark:text-gray-400">{{ $peranLabel }}</span>
             </div>
             <svg class="size-4 text-gray-400 transition-transform duration-150" :class="userOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 20 20">
@@ -172,8 +174,8 @@
             class="absolute right-0 mt-2.5 w-64 overflow-hidden rounded-2xl border border-gray-200/90 bg-white p-1.5 shadow-xl ring-1 ring-black/5 dark:border-gray-800 dark:bg-gray-900"
           >
             <div class="border-b border-gray-100 px-3 py-2.5 dark:border-gray-800">
-              <p class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ $user->nama_lengkap ?? 'Admin Gudang' }}</p>
-              <p class="truncate text-xs text-gray-500">{{ $user->email ?? 'admin@gudang.id' }}</p>
+              <p class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ $user?->nama_lengkap ?? 'Admin Gudang' }}</p>
+              <p class="truncate text-xs text-gray-500">{{ $user?->email ?? 'admin@gudang.id' }}</p>
             </div>
             <div class="py-1">
               <button
@@ -242,15 +244,15 @@
               {{ $inisial }}
             </span>
             <div class="min-w-0">
-              <h3 class="truncate text-base font-bold">{{ $user->nama_lengkap ?? 'Admin Gudang' }}</h3>
-              <p class="truncate text-xs text-blue-100">{{ $user->email ?? 'admin@gudang.id' }}</p>
+              <h3 class="truncate text-base font-bold">{{ $user?->nama_lengkap ?? 'Admin Gudang' }}</h3>
+              <p class="truncate text-xs text-blue-100">{{ $user?->email ?? 'admin@gudang.id' }}</p>
               <div class="mt-2 flex flex-wrap items-center gap-1.5">
                 <span class="inline-flex rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                   {{ $peranLabel }}
                 </span>
                 <span class="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100 ring-1 ring-inset ring-emerald-300/40">
                   <span class="size-1.5 rounded-full bg-emerald-300"></span>
-                  {{ ($user->aktif ?? true) ? 'Aktif' : 'Nonaktif' }}
+                  {{ ($user?->aktif ?? true) ? 'Aktif' : 'Nonaktif' }}
                 </span>
               </div>
             </div>
@@ -280,7 +282,7 @@
                 <input
                   type="text"
                   name="nama_lengkap"
-                  value="{{ old('nama_lengkap', $user->nama_lengkap ?? '') }}"
+                  value="{{ old('nama_lengkap', $user?->nama_lengkap ?? '') }}"
                   required
                   class="h-11 w-full rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 text-sm font-medium text-gray-900 transition outline-none focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 >
@@ -305,11 +307,9 @@
                     :aria-label="showPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'"
                     class="absolute inset-y-0 right-2 my-auto inline-flex size-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
                   >
-                    <!-- Mata tertutup (saat password terlihat) -->
                     <svg x-show="showPass" style="display: none;" class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
                     </svg>
-                    <!-- Mata terbuka (saat password tersembunyi) -->
                     <svg x-show="!showPass" class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
                       <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -319,13 +319,15 @@
               </div>
 
               <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-gray-800">
-                @if($peranRaw === 'admin_sistem' && Route::has('pengguna.index'))
-                  <a href="{{ route('pengguna.index') }}" class="text-xs font-semibold text-blue-600 hover:underline">
-                    Kelola Pengguna →
-                  </a>
+                @can('viewAny', \App\Models\Pengguna::class)
+                  @if(Route::has('pengguna.index'))
+                    <a href="{{ route('pengguna.index') }}" class="text-xs font-semibold text-blue-600 hover:underline">
+                      Kelola Pengguna →
+                    </a>
+                  @endif
                 @else
                   <span class="text-[11px] text-gray-400">Perubahan peran diatur Admin Sistem.</span>
-                @endif
+                @endcan
 
                 <div class="flex items-center gap-2">
                   <button

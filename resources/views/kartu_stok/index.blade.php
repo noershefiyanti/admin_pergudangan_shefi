@@ -4,6 +4,11 @@
 
 @section('content')
 @php
+  /** @var \App\Models\Pengguna|null $user */
+  $user = Auth::user();
+  $canViewAuditFisik = $user?->can('viewAny', \App\Models\PenghitunganFisik::class) ?? false;
+  $hasAuditRoute = \Illuminate\Support\Facades\Route::has('audit-fisik.index');
+
   $mutasiOptions = [
     ['id' => 'MASUK', 'nama' => 'Masuk'],
     ['id' => 'KELUAR', 'nama' => 'Keluar'],
@@ -75,9 +80,9 @@
     sampaiTanggal: @js((string) request('sampai_tanggal', '')),
 
     badgeClass(jenis) {
-      if (jenis === 'MASUK') return 'bg-emerald-50 text-emerald-700 ring-emerald-200/80';
-      if (jenis === 'KELUAR') return 'bg-rose-50 text-rose-700 ring-rose-200/80';
-      return 'bg-amber-50 text-amber-700 ring-amber-200/80';
+      if (jenis === 'MASUK') return 'bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30';
+      if (jenis === 'KELUAR') return 'bg-rose-50 text-rose-700 ring-rose-200/80 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30';
+      return 'bg-amber-50 text-amber-700 ring-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30';
     },
     dotClass(jenis) {
       if (jenis === 'MASUK') return 'bg-emerald-500';
@@ -93,7 +98,7 @@
     <div>
       <div class="flex items-center gap-2.5">
         <h1 class="text-2xl font-extrabold tracking-tight text-gray-900 dark:text-white">Kartu Stok</h1>
-        <span class="hidden items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/80 sm:inline-flex">
+        <span class="hidden items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-200/80 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/30 sm:inline-flex">
           <span class="size-1.5 rounded-full bg-blue-500"></span>
           Ledger
         </span>
@@ -103,13 +108,15 @@
       </p>
     </div>
 
-    <a
-      href="{{ route('audit-fisik.index') }}"
-      class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 shadow-2xs transition hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-    >
-      <span>Audit Fisik</span>
-      <span>→</span>
-    </a>
+    @if($hasAuditRoute && $canViewAuditFisik)
+      <a
+        href="{{ route('audit-fisik.index') }}"
+        class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 shadow-2xs transition hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+      >
+        <span>Audit Fisik</span>
+        <span>→</span>
+      </a>
+    @endif
   </div>
 
   <!-- Filter Server -->
@@ -119,8 +126,12 @@
     class="overflow-visible rounded-2xl border border-gray-200/80 bg-white p-4 shadow-2xs dark:border-gray-800 dark:bg-gray-900"
   >
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
-      <div data-picker="ks-barang" @wms-change="if ($event.target.closest('[data-picker=ks-barang]')) filterBarang = String($event.detail.value ?? '')" class="lg:col-span-3">
-        <label class="mb-1 block text-[11px] font-semibold text-gray-500">Barang / SKU</label>
+      <div
+        data-picker="ks-barang"
+        @wms-change="if ($event.target.closest('[data-picker=ks-barang]')) filterBarang = String($event.detail?.value ?? '')"
+        class="lg:col-span-3"
+      >
+        <label class="mb-1 block text-[11px] font-semibold text-gray-500 dark:text-gray-400">Barang / SKU</label>
         <x-select-search
           name="barang_id"
           model="filterBarang"
@@ -132,8 +143,12 @@
         />
       </div>
 
-      <div data-picker="ks-gudang" @wms-change="if ($event.target.closest('[data-picker=ks-gudang]')) filterGudang = String($event.detail.value ?? '')" class="lg:col-span-3">
-        <label class="mb-1 block text-[11px] font-semibold text-gray-500">Gudang</label>
+      <div
+        data-picker="ks-gudang"
+        @wms-change="if ($event.target.closest('[data-picker=ks-gudang]')) filterGudang = String($event.detail?.value ?? '')"
+        class="lg:col-span-3"
+      >
+        <label class="mb-1 block text-[11px] font-semibold text-gray-500 dark:text-gray-400">Gudang</label>
         <x-select-search
           name="gudang_id"
           model="filterGudang"
@@ -145,8 +160,12 @@
         />
       </div>
 
-      <div data-picker="ks-dari" @wms-change="if ($event.target.closest('[data-picker=ks-dari]')) dariTanggal = $event.detail.value" class="lg:col-span-2">
-        <label class="mb-1 block text-[11px] font-semibold text-gray-500">Dari Tanggal</label>
+      <div
+        data-picker="ks-dari"
+        @wms-change="if ($event.target.closest('[data-picker=ks-dari]')) dariTanggal = String($event.detail?.value ?? '')"
+        class="lg:col-span-2"
+      >
+        <label class="mb-1 block text-[11px] font-semibold text-gray-500 dark:text-gray-400">Dari Tanggal</label>
         <x-date-picker
           name="dari_tanggal"
           model="dariTanggal"
@@ -156,8 +175,12 @@
         />
       </div>
 
-      <div data-picker="ks-sampai" @wms-change="if ($event.target.closest('[data-picker=ks-sampai]')) sampaiTanggal = $event.detail.value" class="lg:col-span-2">
-        <label class="mb-1 block text-[11px] font-semibold text-gray-500">Sampai Tanggal</label>
+      <div
+        data-picker="ks-sampai"
+        @wms-change="if ($event.target.closest('[data-picker=ks-sampai]')) sampaiTanggal = String($event.detail?.value ?? '')"
+        class="lg:col-span-2"
+      >
+        <label class="mb-1 block text-[11px] font-semibold text-gray-500 dark:text-gray-400">Sampai Tanggal</label>
         <x-date-picker
           name="sampai_tanggal"
           model="sampaiTanggal"
@@ -191,7 +214,7 @@
     <div class="relative overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-5 shadow-2xs dark:border-gray-800 dark:bg-gray-900">
       <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500"></div>
       <div class="flex items-center justify-between">
-        <p class="text-xs font-semibold text-gray-500">Total Mutasi Masuk</p>
+        <p class="text-xs font-semibold text-gray-500 dark:text-gray-400">Total Mutasi Masuk</p>
         <span class="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-200/70">↓</span>
       </div>
       <p class="mt-3 text-2xl font-extrabold text-emerald-600 tabular-nums">+{{ number_format($totalMasuk) }}</p>
@@ -201,7 +224,7 @@
     <div class="relative overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-5 shadow-2xs dark:border-gray-800 dark:bg-gray-900">
       <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-rose-500 to-red-600"></div>
       <div class="flex items-center justify-between">
-        <p class="text-xs font-semibold text-gray-500">Total Mutasi Keluar</p>
+        <p class="text-xs font-semibold text-gray-500 dark:text-gray-400">Total Mutasi Keluar</p>
         <span class="flex size-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-200/70">↑</span>
       </div>
       <p class="mt-3 text-2xl font-extrabold text-rose-600 tabular-nums">-{{ number_format($totalKeluar) }}</p>
@@ -211,7 +234,7 @@
     <div class="relative overflow-hidden rounded-2xl border border-gray-200/80 bg-white p-5 shadow-2xs dark:border-gray-800 dark:bg-gray-900">
       <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 to-orange-500"></div>
       <div class="flex items-center justify-between">
-        <p class="text-xs font-semibold text-gray-500">Penyesuaian Audit</p>
+        <p class="text-xs font-semibold text-gray-500 dark:text-gray-400">Penyesuaian Audit</p>
         <span class="flex size-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-200/70">±</span>
       </div>
       <p class="mt-3 text-2xl font-extrabold text-amber-600 tabular-nums">{{ number_format($totalAdjust) }}</p>

@@ -17,6 +17,16 @@ class RincianPenghitunganFisik extends Model
         'catatan',
     ];
 
+    protected $guarded = [
+        'selisih',
+    ];
+
+    protected $casts = [
+        'jumlah_sistem' => 'integer',
+        'jumlah_fisik'  => 'integer',
+        'selisih'       => 'integer',
+    ];
+
     public function penghitunganFisik()
     {
         return $this->belongsTo(PenghitunganFisik::class, 'penghitungan_fisik_id');

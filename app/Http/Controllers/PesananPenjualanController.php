@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Barang;
 use App\Models\DaftarAmbilBarang;
 use App\Models\Pelanggan;
+use App\Models\Pengguna;
 use App\Models\PesananPenjualan;
 use App\Models\StokPersediaan;
 use Illuminate\Http\RedirectResponse;
@@ -15,8 +16,27 @@ use Illuminate\View\View;
 
 class PesananPenjualanController extends Controller
 {
-    public function index(): View
+    private function ensureAdminGudang(
+        Request $request,
+        string $message = 'Hanya admin gudang yang dapat mengelola pesanan penjualan (SO).'
+    ): void {
+        if (!$request->user()?->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM)) {
+            abort(403, $message);
+        }
+    }
+
+    public function index(Request $request): View
     {
+        $user = $request->user();
+
+        if (!$user?->hasPeran(
+            Pengguna::PERAN_ADMIN_GUDANG,
+            Pengguna::PERAN_MANAJER,
+            Pengguna::PERAN_ADMIN_SISTEM
+        )) {
+            abort(403, 'Anda tidak memiliki akses ke pesanan penjualan (SO).');
+        }
+
         $pesanan = PesananPenjualan::with([
             'pelanggan',
             'pembuat',
@@ -29,33 +49,37 @@ class PesananPenjualanController extends Controller
             ->get();
 
         $pelangganList = Pelanggan::orderBy('nama_pelanggan')->get();
-
         $barangList = Barang::orderBy('nama_barang')->get();
 
         $stokTersedia = StokPersediaan::with(['barang', 'lokasiRak.gudang'])
-            ->whereHas('lokasiRak', fn($q) => $q->where('status_terkunci', false))
+            ->whereHas('lokasiRak', fn ($q) => $q->where('status_terkunci', false))
             ->get()
             ->groupBy('barang_id')
-            ->map(fn($rows) => $rows->sum(fn($r) => max(0, (int) $r->jumlah_fisik - (int) $r->jumlah_dipesan)));
+            ->map(fn ($rows) => $rows->sum(fn ($r) => max(0, (int) $r->jumlah_fisik - (int) $r->jumlah_dipesan)));
 
         $prefix = 'SO-' . now()->format('Ymd') . '-';
         $last = PesananPenjualan::where('nomor_so', 'like', $prefix . '%')
             ->orderByDesc('id')
             ->first();
         $nextSeq = $last ? ((int) substr($last->nomor_so, -3)) + 1 : 1;
-        $suggestedNomor = $prefix . str_pad($nextSeq, 3, '0', STR_PAD_LEFT);
+        $suggestedNomor = $prefix . str_pad((string) $nextSeq, 3, '0', STR_PAD_LEFT);
+
+        $canManageSo = $user->hasPeran(Pengguna::PERAN_ADMIN_GUDANG, Pengguna::PERAN_ADMIN_SISTEM);
 
         return view('pesanan_penjualan.index', compact(
             'pesanan',
             'pelangganList',
             'barangList',
             'stokTersedia',
-            'suggestedNomor'
+            'suggestedNomor',
+            'canManageSo'
         ));
     }
 
     public function store(Request $request): RedirectResponse
     {
+        $this->ensureAdminGudang($request);
+
         $validated = $request->validate([
             'nomor_so'               => ['required', 'string', 'max:50', 'unique:pesanan_penjualan,nomor_so'],
             'pelanggan_id'           => ['required', 'integer', 'exists:pelanggan,id'],
@@ -70,19 +94,27 @@ class PesananPenjualanController extends Controller
             'items.required'        => 'Minimal tambahkan 1 barang.',
         ]);
 
-        DB::transaction(function () use ($validated) {
+        $mergedItems = [];
+        foreach ($validated['items'] as $item) {
+            $barangId = (int) $item['barang_id'];
+            $mergedItems[$barangId] = ($mergedItems[$barangId] ?? 0) + (int) $item['jumlah_dipesan'];
+        }
+
+        $userId = (int) ($request->user()?->id ?? Auth::id());
+
+        DB::transaction(function () use ($validated, $mergedItems, $userId) {
             $so = PesananPenjualan::create([
                 'nomor_so'      => $validated['nomor_so'],
-                'pelanggan_id'  => $validated['pelanggan_id'],
+                'pelanggan_id'  => (int) $validated['pelanggan_id'],
                 'tanggal_pesan' => $validated['tanggal_pesan'],
-                'status'        => 'MENUNGGU',
-                'dibuat_oleh'   => Auth::id(),
+                'status'        => PesananPenjualan::STATUS_MENUNGGU,
+                'dibuat_oleh'   => $userId,
             ]);
 
-            foreach ($validated['items'] as $item) {
+            foreach ($mergedItems as $barangId => $qty) {
                 $so->rincian()->create([
-                    'barang_id'      => (int) $item['barang_id'],
-                    'jumlah_dipesan' => (int) $item['jumlah_dipesan'],
+                    'barang_id'      => $barangId,
+                    'jumlah_dipesan' => $qty,
                     'jumlah_diambil' => 0,
                 ]);
             }
@@ -92,9 +124,11 @@ class PesananPenjualanController extends Controller
             ->with('success', 'Pesanan penjualan (SO) berhasil dibuat.');
     }
 
-    public function prosesAmbil(PesananPenjualan $pesananPenjualan): RedirectResponse
+    public function prosesAmbil(Request $request, PesananPenjualan $pesananPenjualan): RedirectResponse
     {
-        if ($pesananPenjualan->status !== 'MENUNGGU') {
+        $this->ensureAdminGudang($request, 'Hanya admin gudang yang dapat mengalokasikan SO ke daftar ambil.');
+
+        if ($pesananPenjualan->status !== PesananPenjualan::STATUS_MENUNGGU) {
             return back()->with('error', 'Hanya SO berstatus MENUNGGU yang dapat dialokasikan ke daftar ambil.');
         }
 
@@ -117,10 +151,10 @@ class PesananPenjualanController extends Controller
                     }
 
                     $queryStok = StokPersediaan::where('barang_id', $rincian->barang_id)
-                        ->whereHas('lokasiRak', fn($q) => $q->where('status_terkunci', false))
+                        ->whereHas('lokasiRak', fn ($q) => $q->where('status_terkunci', false))
                         ->lockForUpdate();
 
-                    if (($barang->metode_keluar ?? 'FIFO') === 'FEFO') {
+                    if (($barang->metode_keluar ?? Barang::METODE_FIFO) === Barang::METODE_FEFO) {
                         $queryStok
                             ->orderByRaw('tanggal_kedaluwarsa IS NULL, tanggal_kedaluwarsa ASC')
                             ->orderBy('dibuat_pada')
@@ -153,7 +187,7 @@ class PesananPenjualanController extends Controller
                             'jumlah_harus_diambil' => $ambilQty,
                             'jumlah_sudah_diambil' => 0,
                             'diambil_oleh'         => null,
-                            'status'               => 'MENUNGGU',
+                            'status'               => DaftarAmbilBarang::STATUS_MENUNGGU,
                         ]);
 
                         $sisaButuh -= $ambilQty;
@@ -164,7 +198,7 @@ class PesananPenjualanController extends Controller
                     }
                 }
 
-                $so->update(['status' => 'PENGAMBILAN']);
+                $so->update(['status' => PesananPenjualan::STATUS_PENGAMBILAN]);
             });
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             return back()->with('error', $e->getMessage());
@@ -173,10 +207,20 @@ class PesananPenjualanController extends Controller
         return back()->with('success', "Alokasi FIFO/FEFO berhasil dibuat. SO {$pesananPenjualan->nomor_so} masuk ke PENGAMBILAN.");
     }
 
-    public function batalkan(PesananPenjualan $pesananPenjualan): RedirectResponse
+    public function batalkan(Request $request, PesananPenjualan $pesananPenjualan): RedirectResponse
     {
-        if (in_array($pesananPenjualan->status, ['DIKIRIM', 'DIBATALKAN'], true)) {
-            return back()->with('error', 'SO yang sudah dikirim atau dibatalkan tidak dapat diubah.');
+        $this->ensureAdminGudang($request, 'Hanya admin gudang yang dapat membatalkan SO.');
+
+        if (in_array($pesananPenjualan->status, [
+            PesananPenjualan::STATUS_DIKEMAS,
+            PesananPenjualan::STATUS_DIKIRIM,
+            PesananPenjualan::STATUS_DIBATALKAN,
+        ], true)) {
+            return back()->with('error', 'SO yang sudah dikemas, dikirim, atau dibatalkan tidak dapat diubah.');
+        }
+
+        if ($pesananPenjualan->suratJalan()->exists()) {
+            return back()->with('error', 'SO tidak dapat dibatalkan karena sudah memiliki Surat Jalan.');
         }
 
         $sudahDiambil = (int) $pesananPenjualan->daftarAmbilBarang()->sum('jumlah_sudah_diambil');
@@ -204,17 +248,19 @@ class PesananPenjualanController extends Controller
                 }
             }
 
-            $so->daftarAmbilBarang()->where('status', 'MENUNGGU')->delete();
-            $so->update(['status' => 'DIBATALKAN']);
+            $so->daftarAmbilBarang()->where('status', DaftarAmbilBarang::STATUS_MENUNGGU)->delete();
+            $so->update(['status' => PesananPenjualan::STATUS_DIBATALKAN]);
         });
 
         return back()->with('success', "SO {$pesananPenjualan->nomor_so} dibatalkan dan reservasi stok dilepas.");
     }
 
-    public function destroy(PesananPenjualan $pesananPenjualan): RedirectResponse
+    public function destroy(Request $request, PesananPenjualan $pesananPenjualan): RedirectResponse
     {
+        $this->ensureAdminGudang($request, 'Hanya admin gudang yang dapat menghapus SO.');
+
         if (
-            $pesananPenjualan->status !== 'MENUNGGU'
+            $pesananPenjualan->status !== PesananPenjualan::STATUS_MENUNGGU
             || $pesananPenjualan->daftarAmbilBarang()->exists()
             || $pesananPenjualan->suratJalan()->exists()
         ) {

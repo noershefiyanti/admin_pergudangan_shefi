@@ -6,6 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class DaftarAmbilBarang extends Model
 {
+    public const STATUS_MENUNGGU = 'MENUNGGU';
+    public const STATUS_SELESAI = 'SELESAI';
+
     protected $table = 'daftar_ambil_barang';
     public $timestamps = false;
 
@@ -16,6 +19,11 @@ class DaftarAmbilBarang extends Model
         'jumlah_sudah_diambil',
         'diambil_oleh',
         'status',
+    ];
+
+    protected $casts = [
+        'jumlah_harus_diambil' => 'integer',
+        'jumlah_sudah_diambil' => 'integer',
     ];
 
     public function pesananPenjualan()

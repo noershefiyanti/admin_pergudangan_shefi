@@ -20,6 +20,7 @@ class LokasiRak extends Model
     ];
 
     protected $casts = [
+        'kapasitas'       => 'integer',
         'status_terkunci' => 'boolean',
     ];
 

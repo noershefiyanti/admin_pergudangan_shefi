@@ -6,6 +6,15 @@ use Illuminate\Database\Eloquent\Model;
 
 class MutasiStok extends Model
 {
+    public const DOKUMEN_PENERIMAAN = 'PENERIMAAN';
+    public const DOKUMEN_SURAT_JALAN = 'SURAT_JALAN';
+    public const DOKUMEN_PINDAH_RAK = 'PINDAH_RAK';
+    public const DOKUMEN_PENYESUAIAN = 'PENYESUAIAN';
+
+    public const MUTASI_MASUK = 'MASUK';
+    public const MUTASI_KELUAR = 'KELUAR';
+    public const MUTASI_PENYESUAIAN = 'PENYESUAIAN';
+
     protected $table = 'mutasi_stok';
     public $timestamps = false;
 
@@ -24,6 +33,10 @@ class MutasiStok extends Model
     ];
 
     protected $casts = [
+        'dokumen_id'      => 'integer',
+        'jumlah'          => 'integer',
+        'stok_sebelum'    => 'integer',
+        'stok_sesudah'    => 'integer',
         'waktu_transaksi' => 'datetime',
     ];
 

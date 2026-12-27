@@ -5,7 +5,10 @@ namespace App\Services;
 use App\Models\Barang;
 use App\Models\DaftarAmbilBarang;
 use App\Models\LokasiRak;
+use App\Models\PenerimaanBarang;
 use App\Models\Pengguna;
+use App\Models\PesananPembelian;
+use App\Models\PesananPenjualan;
 use App\Models\RincianPenerimaanBarang;
 use App\Models\StokPersediaan;
 use App\Models\SuratJalan;
@@ -16,29 +19,32 @@ use Illuminate\Support\Facades\Route;
 class PeringatanGudangService
 {
     public const PERAN_LIST = [
-        'admin_sistem',
-        'manajer',
-        'admin_gudang',
-        'pemeriksa_kualitas',
-        'operator',
+        Pengguna::PERAN_ADMIN_SISTEM,
+        Pengguna::PERAN_MANAJER,
+        Pengguna::PERAN_ADMIN_GUDANG,
+        Pengguna::PERAN_PEMERIKSA_KUALITAS,
+        Pengguna::PERAN_OPERATOR,
     ];
 
     public function ambilUntukPengguna(?Pengguna $user): array
     {
-        if (!$user) {
+        if (!$user || !$user->aktif) {
             return ['items' => [], 'total' => 0];
         }
 
-        $peran = strtolower((string) ($user->peran ?? 'operator'));
-        $cacheKey = $this->cacheKey($peran);
+        $peran = strtolower((string) ($user->peran ?? Pengguna::PERAN_OPERATOR));
+        $cacheKey = $this->cacheKey($peran, $peran === Pengguna::PERAN_PEMERIKSA_KUALITAS ? (int) $user->id : null);
 
-        return Cache::remember($cacheKey, now()->addSeconds(30), function () use ($peran) {
+        return Cache::remember($cacheKey, now()->addSeconds(30), function () use ($user, $peran) {
             $items = [];
 
-            $canStok     = in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang', 'pemeriksa_kualitas'], true);
-            $canInbound  = in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang', 'pemeriksa_kualitas'], true);
-            $canOutbound = in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang', 'operator'], true);
-            $canAudit    = in_array($peran, ['admin_sistem', 'manajer', 'admin_gudang', 'pemeriksa_kualitas'], true);
+            $canStok       = $user->hasPeran(Pengguna::PERAN_MANAJER, Pengguna::PERAN_ADMIN_GUDANG);
+            $canQc         = $user->hasPeran(Pengguna::PERAN_PEMERIKSA_KUALITAS);
+            $canApprovePo  = $user->hasPeran(Pengguna::PERAN_MANAJER);
+            $canManageSoSj = $user->hasPeran(Pengguna::PERAN_ADMIN_GUDANG);
+            $canPutaway    = $user->hasPeran(Pengguna::PERAN_OPERATOR);
+            $canPick       = $user->hasPeran(Pengguna::PERAN_OPERATOR);
+            $canAudit      = $user->hasPeran(Pengguna::PERAN_ADMIN_SISTEM, Pengguna::PERAN_MANAJER, Pengguna::PERAN_PEMERIKSA_KUALITAS, Pengguna::PERAN_OPERATOR);
 
             if ($canStok) {
                 $stokPerBarang = StokPersediaan::query()
@@ -85,29 +91,69 @@ class PeringatanGudangService
                 }
             }
 
-            if ($canInbound) {
+            if ($canApprovePo) {
+                $poDraft = PesananPembelian::query()
+                    ->where('status', PesananPembelian::STATUS_DRAFT)
+                    ->count();
+
+                if ($poDraft > 0) {
+                    $items[] = [
+                        'judul'   => "{$poDraft} PO menunggu persetujuan",
+                        'detail'  => 'Periksa draf PO sebelum masuk ke proses penerimaan (GRN).',
+                        'tingkat' => 'warning',
+                        'url'     => Route::has('pesanan-pembelian.index') ? route('pesanan-pembelian.index') : '#',
+                    ];
+                }
+            }
+
+            if ($canQc) {
+                $grnQc = PenerimaanBarang::query()
+                    ->where('status', PenerimaanBarang::STATUS_MENUNGGU_QC)
+                    ->where(function ($q) use ($user) {
+                        $q->whereNull('diterima_oleh')
+                            ->orWhere('diterima_oleh', '!=', $user->id);
+                    })
+                    ->count();
+
+                if ($grnQc > 0) {
+                    $items[] = [
+                        'judul'   => "{$grnQc} GRN menunggu verifikasi QC",
+                        'detail'  => 'Tersedia untuk pemeriksaan kualitas sesuai aturan SoD.',
+                        'tingkat' => 'warning',
+                        'url'     => Route::has('penerimaan-barang.index') ? route('penerimaan-barang.index') : '#',
+                    ];
+                }
+            }
+
+            if ($canPutaway) {
                 $pendingPutaway = RincianPenerimaanBarang::query()
                     ->where('jumlah_lolos', '>', 0)
                     ->where(function ($q) {
                         $q->whereNull('status_penempatan')
-                            ->orWhere('status_penempatan', '!=', 'SELESAI');
+                            ->orWhere('status_penempatan', '!=', RincianPenerimaanBarang::STATUS_SUDAH_DISIMPAN);
+                    })
+                    ->whereHas('penerimaanBarang', function ($q) {
+                        $q->whereIn('status', [
+                            PenerimaanBarang::STATUS_SIAP_SIMPAN_RAK,
+                            PenerimaanBarang::STATUS_SELESAI,
+                        ]);
                     })
                     ->count();
 
                 if ($pendingPutaway > 0) {
                     $items[] = [
-                        'judul'   => "{$pendingPutaway} item menunggu penempatan rak",
-                        'detail'  => 'Barang lolos QC belum selesai di-putaway ke lokasi rak.',
+                        'judul'   => "{$pendingPutaway} batch menunggu penempatan rak",
+                        'detail'  => 'Barang lolos QC siap disimpan ke lokasi rak.',
                         'tingkat' => 'info',
                         'url'     => Route::has('penempatan-rak.index') ? route('penempatan-rak.index') : '#',
                     ];
                 }
             }
 
-            if ($canOutbound) {
+            if ($canPick) {
                 $pendingPick = DaftarAmbilBarang::query()
-                    ->where('status', 'MENUNGGU')
-                    ->whereHas('pesananPenjualan', fn ($q) => $q->where('status', 'PENGAMBILAN'))
+                    ->where('status', DaftarAmbilBarang::STATUS_MENUNGGU)
+                    ->whereHas('pesananPenjualan', fn ($q) => $q->where('status', PesananPenjualan::STATUS_PENGAMBILAN))
                     ->count();
 
                 if ($pendingPick > 0) {
@@ -118,14 +164,30 @@ class PeringatanGudangService
                         'url'     => Route::has('daftar-ambil.index') ? route('daftar-ambil.index') : '#',
                     ];
                 }
+            }
 
-                $pendingSj = SuratJalan::query()
-                    ->where('status', 'SIAP_KIRIM')
+            if ($canManageSoSj) {
+                $pendingSj = PesananPenjualan::query()
+                    ->where('status', PesananPenjualan::STATUS_DIKEMAS)
+                    ->whereDoesntHave('suratJalan')
                     ->count();
 
                 if ($pendingSj > 0) {
                     $items[] = [
-                        'judul'   => "{$pendingSj} surat jalan siap kirim",
+                        'judul'   => "{$pendingSj} SO siap dibuatkan surat jalan",
+                        'detail'  => 'Barang sudah dikemas dan menunggu penerbitan SJ.',
+                        'tingkat' => 'info',
+                        'url'     => Route::has('surat-jalan.index') ? route('surat-jalan.index') : '#',
+                    ];
+                }
+
+                $siapKirim = SuratJalan::query()
+                    ->where('status', SuratJalan::STATUS_SIAP_KIRIM)
+                    ->count();
+
+                if ($siapKirim > 0) {
+                    $items[] = [
+                        'judul'   => "{$siapKirim} surat jalan siap kirim",
                         'detail'  => 'Menunggu konfirmasi pengiriman menjadi TERKIRIM.',
                         'tingkat' => 'info',
                         'url'     => Route::has('surat-jalan.index') ? route('surat-jalan.index') : '#',
@@ -145,7 +207,7 @@ class PeringatanGudangService
                 }
             }
 
-            if ($peran === 'admin_sistem') {
+            if ($user->hasPeran(Pengguna::PERAN_ADMIN_SISTEM)) {
                 $akunNonaktif = Pengguna::query()->where('aktif', false)->count();
                 if ($akunNonaktif > 0) {
                     $items[] = [
@@ -157,27 +219,31 @@ class PeringatanGudangService
                 }
             }
 
+            $sliced = array_slice($items, 0, 8);
+
             return [
-                'items' => array_slice($items, 0, 8),
-                'total' => count($items),
+                'items' => $sliced,
+                'total' => count($sliced),
             ];
         });
     }
 
-    public function bersihkanCache(?string $peran = null): void
+    public function bersihkanCache(?string $peran = null, ?int $userId = null): void
     {
         if ($peran !== null) {
-            Cache::forget($this->cacheKey(strtolower($peran)));
+            Cache::forget($this->cacheKey(strtolower($peran), $userId));
             return;
         }
 
         foreach (self::PERAN_LIST as $role) {
-            Cache::forget($this->cacheKey($role));
+            Cache::forget($this->cacheKey($role, null));
         }
     }
 
-    private function cacheKey(string $peran): string
+    private function cacheKey(string $peran, ?int $userId = null): string
     {
-        return "wms_peringatan_gudang_{$peran}";
+        return $userId !== null
+            ? "wms_peringatan_gudang_{$peran}_u{$userId}"
+            : "wms_peringatan_gudang_{$peran}";
     }
 }

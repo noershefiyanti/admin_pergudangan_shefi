@@ -22,7 +22,14 @@ class StokPersediaan extends Model
 
     protected $casts = [
         'tanggal_kedaluwarsa' => 'date',
+        'jumlah_fisik'       => 'integer',
+        'jumlah_dipesan'     => 'integer',
     ];
+
+    public function jumlahTersedia(): int
+    {
+        return max(0, (int) $this->jumlah_fisik - (int) $this->jumlah_dipesan);
+    }
 
     public function barang()
     {
